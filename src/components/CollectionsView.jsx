@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Plus,
+  Share2,
 } from "lucide-react";
+import { shareToWhatsApp } from "../utils/whatsappShare";
 
 export default function CollectionsView({
   collections = [],
@@ -20,6 +22,7 @@ export default function CollectionsView({
   groupMembersList = [],
   canManage,
   isAdmin = false,
+  groupCode = "",
   formatHebrewDate,
   onCreateCollection,
   onEditCollection,
@@ -40,15 +43,19 @@ export default function CollectionsView({
         ? "ילד/ה"
         : "יחידה";
 
-  // הפקת רשימת יחידות התשלום הייחודיות מתוך שיוכי החברים בקבוצה (role_badge)
+  // הפקת יחידות תשלום לפי unit_key או fallback ל-role_badge/שם
   function getGroupUnits() {
     const unitsMap = new Map();
 
     groupMembersList.forEach((m) => {
       const displayName = m.profiles?.display_name || "חבר קבוצה";
-      const badge = (m.profiles?.role_badge || "").trim();
-      const unitKey = badge || displayName;
-      const memberFullLabel = `${displayName}${badge ? ` (${badge})` : ""}`;
+      const unitKey = (
+        m.unit_key ||
+        m.profiles?.role_badge ||
+        displayName
+      ).trim();
+      const relation = (m.member_relation || "").trim();
+      const memberFullLabel = `${displayName}${relation ? ` (${relation})` : m.profiles?.role_badge ? ` (${m.profiles.role_badge})` : ""}`;
 
       if (!unitsMap.has(unitKey)) {
         unitsMap.set(unitKey, {
@@ -71,13 +78,21 @@ export default function CollectionsView({
   }
 
   const allUnits = getGroupUnits();
+
+  // מציאת יחידת ברירת המחדל של המשתמש הנוכחי
+  const myCurrentMemberRecord = groupMembersList.find(
+    (m) =>
+      m.user_id === activeGroup?.myUserId ||
+      m.profiles?.display_name === currentUser.split(" ")[0],
+  );
   const myDefaultUnit =
+    myCurrentMemberRecord?.unit_key?.trim() ||
     userRoleBadge.trim() ||
-    allUnits.find((u) => u.members.includes(currentUser))?.unitName ||
+    allUnits.find((u) => u.members.some((m) => m.includes(currentUser)))
+      ?.unitName ||
     allUnits[0]?.unitName ||
     currentUser;
 
-  // בדיקה האם יחידה שילמה (תומך גם בפורמט החדש "דירה 8|ליאור" וגם בפורמט הישן)
   function findPaidRecordForUnit(paidList, unitName) {
     return (paidList || []).find((entry) => {
       if (entry === unitName) return true;
@@ -138,7 +153,6 @@ export default function CollectionsView({
         const paidList = col.paid_users || [];
         const amountPerUnit = Number(col.amount) || 0;
 
-        // חישוב סטטוס לכל יחידה (דירה / ילד)
         const unitsWithStatus = allUnits.map((u) => {
           const paidEntry = findPaidRecordForUnit(paidList, u.unitName);
           return {
@@ -170,7 +184,6 @@ export default function CollectionsView({
             key={col.id}
             className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3.5"
           >
-            {/* כותרת וסכום */}
             <div className="flex justify-between items-start">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -191,26 +204,46 @@ export default function CollectionsView({
                 </p>
               </div>
 
-              {canManage(col.creator) && (
-                <div className="flex items-center gap-1 text-slate-400">
-                  <button
-                    type="button"
-                    onClick={() => onEditCollection(col)}
-                    className="p-1 hover:text-indigo-600"
-                    title="ערוך גבייה"
-                  >
-                    <Edit2 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCollection("collections", col.id)}
-                    className="p-1 hover:text-rose-600"
-                    title="מחק גבייה"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    shareToWhatsApp({
+                      type: "collection",
+                      title: col.title,
+                      details: `סכום לגבייה: ${col.amount} ₪${col.due_date ? ` | יעד: ${formatHebrewDate(col.due_date)}` : ""}`,
+                      groupCode,
+                      tab: "collections",
+                      itemId: col.id,
+                    })
+                  }
+                  className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
+                  title="שתף גבייה בוואטסאפ"
+                >
+                  <Share2 size={14} />
+                </button>
+
+                {canManage(col.creator) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onEditCollection(col)}
+                      className="p-1 text-slate-400 hover:text-indigo-600"
+                      title="ערוך גבייה"
+                    >
+                      <Edit2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCollection("collections", col.id)}
+                      className="p-1 text-slate-400 hover:text-rose-600"
+                      title="מחק גבייה"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* מד התקדמות כספי */}
@@ -234,7 +267,7 @@ export default function CollectionsView({
               </div>
             </div>
 
-            {/* בחירת יחידה (למקרה של מספר ילדים/דירות) + כפתור תשלום */}
+            {/* בחירת יחידה + כפתור תשלום */}
             <div className="space-y-2">
               {allUnits.length > 1 && (
                 <div className="flex items-center justify-between gap-2 text-xs bg-indigo-50/50 px-3 py-2 rounded-xl border border-indigo-100">
@@ -305,7 +338,7 @@ export default function CollectionsView({
               </div>
             </div>
 
-            {/* פאנל ניהול ומעקב למנהל / פותח הגבייה */}
+            {/* פאנל ניהול ומעקב למנהל */}
             {canManage(col.creator) && (
               <div className="pt-3 border-t border-slate-100 space-y-2.5">
                 <div className="flex justify-between items-center">
@@ -340,7 +373,6 @@ export default function CollectionsView({
                   )}
                 </div>
 
-                {/* פירוט שילמו מול טרם שילמו */}
                 <div className="grid grid-cols-1 gap-2 text-[11px]">
                   {paidUnits.length > 0 && (
                     <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100 space-y-1">

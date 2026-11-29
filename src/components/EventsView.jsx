@@ -15,12 +15,16 @@ import {
   ChevronRight,
   ChevronLeft,
   Archive,
+  Share2,
 } from "lucide-react";
+
+import { shareToWhatsApp } from "../utils/whatsappShare";
 
 export default function EventsView({
   events = [],
   activeGroup,
   currentUser,
+  groupCode = "",
   groupMembersList = [],
   canManage,
   showExpired,
@@ -45,7 +49,6 @@ export default function EventsView({
   });
   const [selectedDateFilter, setSelectedDateFilter] = useState(null);
 
-  // חישוב ימי החודש ללוח השנה
   function buildMonthDays(monthDate) {
     const year = monthDate.getFullYear();
     const month = monthDate.getMonth();
@@ -63,7 +66,6 @@ export default function EventsView({
     return cells;
   }
 
-  // הפקת כל התאריכים בטווח של אירוע (מתאריך התחלה ועד תאריך סיום)
   function getEventDateRange(ev) {
     if (!ev.event_date) return [];
     const startStr = ev.event_date;
@@ -74,7 +76,6 @@ export default function EventsView({
     const current = new Date(`${startStr}T00:00:00`);
     const end = new Date(`${endStr}T00:00:00`);
 
-    // הגבלה בטיחותית למניעת לולאה אינסופית במקרה של קלט שגוי (עד 365 יום)
     let safetyCounter = 0;
     while (current <= end && safetyCounter < 365) {
       const yyyy = current.getFullYear();
@@ -99,7 +100,6 @@ export default function EventsView({
     ? events
     : events.filter((ev) => !isItemExpired(ev));
 
-  // ספירת אירועים עבור כל יום בחודש (כולל אירועים רב-יומיים)
   const eventsCountByDate = visibleEvents.reduce((acc, ev) => {
     const range = getEventDateRange(ev);
     range.forEach((isoDate) => {
@@ -111,7 +111,6 @@ export default function EventsView({
   const todayIso = new Date().toISOString().split("T")[0];
   const monthDays = buildMonthDays(calendarMonth);
 
-  // סינון אירועים שמתקיימים ביום הנבחר (גם אם היום הנבחר הוא באמצע הטווח)
   const displayedEvents = selectedDateFilter
     ? visibleEvents.filter((ev) => {
         if (!ev.event_date) return false;
@@ -127,7 +126,6 @@ export default function EventsView({
 
   return (
     <div className="space-y-4" dir="rtl">
-      {/* כותרת ולשונית ארכיון */}
       <div className="flex justify-between items-center">
         <button
           type="button"
@@ -151,7 +149,6 @@ export default function EventsView({
         </button>
       </div>
 
-      {/* לוח השנה החודשי */}
       <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 space-y-2.5">
         <div className="flex justify-between items-center">
           <button
@@ -276,7 +273,6 @@ export default function EventsView({
         </div>
       )}
 
-      {/* רשימת אירועים */}
       {displayedEvents.length === 0 ? (
         <div className="text-center py-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
           <p className="text-xs text-slate-500">
@@ -345,31 +341,52 @@ export default function EventsView({
                   </p>
                 </div>
 
-                {canManage(ev.organizer) && (
-                  <div className="flex items-center gap-1 text-slate-400">
-                    <button
-                      type="button"
-                      onClick={() => openEditItemModal(ev)}
-                      className="p-1 hover:text-indigo-600"
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteItem("events", ev.id)}
-                      className="p-1 hover:text-rose-600"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                )}
+                <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      shareToWhatsApp({
+                        type: "event",
+                        title: ev.title,
+                        details: `${ev.date_str || ev.event_date}${ev.location ? ` | מיקום: ${ev.location}` : ""}`,
+                        groupCode,
+                        tab: "events",
+                        itemId: ev.id,
+                      })
+                    }
+                    className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
+                    title="שתף אירוע בוואטסאפ"
+                  >
+                    <Share2 size={14} />
+                  </button>
+
+                  {canManage(ev.organizer) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditItemModal(ev)}
+                        className="p-1 hover:text-indigo-600"
+                        title="ערוך אירוע"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteItem("events", ev.id)}
+                        className="p-1 hover:text-rose-600"
+                        title="מחק אירוע"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
               {ev.description && (
                 <p className="text-sm text-slate-600">{ev.description}</p>
               )}
 
-              {/* כפתורי ייצוא ליומן */}
               <div className="flex gap-2">
                 <a
                   href={getGoogleCalendarUrl(ev)}
@@ -390,7 +407,6 @@ export default function EventsView({
                 </button>
               </div>
 
-              {/* אזור אישור הגעה */}
               <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border flex-wrap gap-2">
                 <span className="text-xs font-medium text-slate-700">
                   ✅ {goingList.length} משתתפים מגיעים
@@ -425,7 +441,6 @@ export default function EventsView({
                 </div>
               </div>
 
-              {/* מעקב למארגן: מי מגיע / טרם ענה */}
               {canManage(ev.organizer) && (
                 <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200 space-y-1.5 text-[11px]">
                   <span className="font-bold text-slate-700 block">
@@ -444,7 +459,6 @@ export default function EventsView({
                 </div>
               )}
 
-              {/* רשימת כיבוד וציוד */}
               <div className="space-y-1.5 pt-2 border-t">
                 <div className="text-xs font-bold text-slate-700">
                   חלוקת ציוד / כיבוד:

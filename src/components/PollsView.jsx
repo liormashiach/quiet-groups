@@ -7,7 +7,9 @@ import {
   CheckCircle2,
   Clock,
   Archive,
+  Share2,
 } from "lucide-react";
+import { shareToWhatsApp } from "../utils/whatsappShare";
 
 export default function PollsView({
   polls = [],
@@ -20,6 +22,7 @@ export default function PollsView({
   openEditItemModal,
   handleDeleteItem,
   handleVotePoll,
+  groupCode = "",
 }) {
   function isItemExpired(item) {
     if (!item?.expires_at) return false;
@@ -145,26 +148,47 @@ export default function PollsView({
                   </p>
                 </div>
 
-                {canManage(poll.creator) && (
-                  <div className="flex items-center gap-1 text-slate-400 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditItemModal(poll)}
-                      className="p-1 hover:text-indigo-600"
-                      title="ערוך סקר"
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteItem("polls", poll.id)}
-                      className="p-1 hover:text-rose-600"
-                      title="מחק סקר"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                )}
+                <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                  {/* כפתור שיתוף בוואטסאפ */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      shareToWhatsApp({
+                        type: "poll",
+                        title: poll.question,
+                        details: `${options.length} אפשרויות לבחירה`,
+                        groupCode,
+                        tab: "polls",
+                        itemId: poll.id,
+                      })
+                    }
+                    className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
+                    title="שתף סקר בוואטסאפ"
+                  >
+                    <Share2 size={14} />
+                  </button>
+
+                  {canManage(poll.creator) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditItemModal(poll)}
+                        className="p-1 hover:text-indigo-600"
+                        title="ערוך סקר"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteItem("polls", poll.id)}
+                        className="p-1 hover:text-rose-600"
+                        title="מחק סקר"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
               {/* רשימת אפשרויות והצבעה לחיצה */}

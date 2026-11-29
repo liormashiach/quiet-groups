@@ -50,6 +50,7 @@ import PollsView from "./components/PollsView";
 import ExchangeView from "./components/ExchangeView";
 import RecommendationsView from "./components/RecommendationsView";
 import ContactsView from "./components/ContactsView";
+import { shareToWhatsApp } from "./utils/whatsappShare";
 
 export default function App() {
   // --- Auth & Profile State ---
@@ -64,14 +65,19 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
 
+  // WhatsApp Share Prompt State (נפתח מיד אחרי יצירת פריט חדש)
+  const [sharePrompt, setSharePrompt] = useState(null);
+
   // Password Recovery Modal
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState("");
 
-  // Edit Profile Modal
+  // Edit Profile & Per-Group Membership Modal State
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editProfileName, setEditProfileName] = useState("");
   const [editProfileBadge, setEditProfileBadge] = useState("");
+  const [editUnitKey, setEditUnitKey] = useState("");
+  const [editMemberRelation, setEditMemberRelation] = useState("");
 
   // --- App & Membership State ---
   const [groups, setGroups] = useState([]);
@@ -148,8 +154,16 @@ export default function App() {
     "contacts",
   ]);
 
+  // זיהוי שיוך המשתמש הנוכחי בקבוצה הפעילה מתוך group_members
+  const currentMembership = groupMembersList.find(
+    (m) => m.user_id === session?.user?.id,
+  );
+  const userUnitKey = currentMembership?.unit_key || "";
+  const userRelation =
+    currentMembership?.member_relation || profile?.role_badge || "";
+
   const currentUser = profile
-    ? `${profile.display_name}${profile.role_badge ? ` (${profile.role_badge})` : ""}`
+    ? `${profile.display_name}${userUnitKey || userRelation ? ` (${userUnitKey ? userUnitKey : ""}${userUnitKey && userRelation ? " • " : ""}${userRelation})` : ""}`
     : "";
   const isGroupAdmin = activeGroup?.myRole === "admin";
 
@@ -163,6 +177,25 @@ export default function App() {
     { id: "contacts", label: "טלפונים", icon: Phone },
     { id: "tasks", label: "משימות", icon: Check },
   ];
+
+  // קריאת פרמטרים מה-URL בעת כניסה מקישור שיתוף (Deep Link)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetTab = params.get("tab");
+    const targetGroup = params.get("group");
+
+    if (targetTab) {
+      setActiveTab(targetTab);
+    }
+
+    if (targetGroup && typeof handleJoinByCode === "function") {
+      setJoinCodeInput?.(targetGroup);
+    }
+
+    if (targetTab || targetGroup) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
 
   function getGroupLabels(type) {
     if (type === "family") {
@@ -268,7 +301,7 @@ export default function App() {
     return (
       isGroupAdmin ||
       ownerName === currentUser ||
-      ownerName === profile?.display_name
+      ownerName.includes(profile?.display_name || "")
     );
   }
 
@@ -285,7 +318,7 @@ export default function App() {
         const assignee = task.assigned_to || task.assignee || "";
         return (
           assignee === currentUser ||
-          (profile?.display_name && assignee === profile.display_name) ||
+          assignee.includes(profile?.display_name || "") ||
           (session?.user?.id && task.assigned_user_id === session.user.id)
         );
       }).length;
@@ -456,23 +489,49 @@ export default function App() {
     if (!profile) return;
     setEditProfileName(profile.display_name || "");
     setEditProfileBadge(profile.role_badge || "");
+    // טעינת הערכים הספציפיים מתוך חברותך בקבוצה הפעילה
+    const membership = groupMembersList.find(
+      (m) => m.user_id === session?.user?.id,
+    );
+    setEditUnitKey(membership?.unit_key || "");
+    setEditMemberRelation(membership?.member_relation || "");
     setShowProfileModal(true);
   }
 
   async function handleSaveProfile(e) {
     e.preventDefault();
     if (!profile || !editProfileName.trim()) return;
-    const { data } = await supabase
+
+    // 1. עדכון שם כללי בפרופיל
+    await supabase
       .from("profiles")
       .update({
         display_name: editProfileName.trim(),
         role_badge: editProfileBadge.trim(),
       })
-      .eq("id", profile.id)
-      .select()
-      .single();
+      .eq("id", profile.id);
 
-    if (data) setProfile(data);
+    // 2. עדכון השיוך הספציפי (יחידה ותפקיד) ברמת הקבוצה הפעילה
+    if (activeGroup && session?.user) {
+      await supabase
+        .from("group_members")
+        .update({
+          unit_key: editUnitKey.trim(),
+          member_relation: editMemberRelation.trim(),
+        })
+        .eq("group_id", activeGroup.id)
+        .eq("user_id", session.user.id);
+
+      await loadGroupMembers(activeGroup.id);
+    }
+
+    const { data: updatedProf } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", profile.id)
+      .single();
+    if (updatedProf) setProfile(updatedProf);
+
     setShowProfileModal(false);
   }
 
@@ -485,7 +544,7 @@ export default function App() {
     setLoading(true);
     const { data } = await supabase
       .from("group_members")
-      .select("role, groups(*)")
+      .select("role, unit_key, member_relation, groups(*)")
       .eq("user_id", userId)
       .order("joined_at", { ascending: true });
 
@@ -508,6 +567,8 @@ export default function App() {
               ? tabs
               : ALL_TABS_CONFIG.map((t) => t.id),
             myRole: row.role,
+            myUnitKey: row.unit_key,
+            myMemberRelation: row.member_relation,
           };
         });
       setGroups(formatted);
@@ -527,7 +588,7 @@ export default function App() {
     const { data, error } = await supabase
       .from("group_members")
       .select(
-        "id, user_id, role, joined_at, profiles(display_name, role_badge)",
+        "id, user_id, role, unit_key, member_relation, joined_at, profiles(display_name, role_badge)",
       )
       .eq("group_id", groupId)
       .order("joined_at", { ascending: true });
@@ -598,6 +659,8 @@ export default function App() {
       group_id: targetGroup.id,
       user_id: session.user.id,
       role: "member",
+      unit_key: profile?.role_badge || "",
+      member_relation: "חבר קבוצה",
     });
 
     if (joinErr) {
@@ -999,77 +1062,6 @@ export default function App() {
     return list.filter((item) => !isItemExpired(item));
   }
 
-  function formatTimeRemaining(expiresAt) {
-    if (!expiresAt) return null;
-    const diffMs = new Date(expiresAt) - new Date();
-    const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    if (diffDays < 0) {
-      return { text: "פג תוקף (בארכיון)", expired: true, canExtend: true };
-    }
-    if (diffDays === 0) {
-      return {
-        text: "פג תוקף היום!",
-        expired: false,
-        urgent: true,
-        canExtend: true,
-      };
-    }
-    if (diffDays <= 3) {
-      return {
-        text: diffDays === 1 ? "פג תוקף מחר" : `פג תוקף בעוד ${diffDays} ימים`,
-        expired: false,
-        urgent: true,
-        canExtend: true,
-      };
-    }
-    return {
-      text: `תוקף: עוד ${diffDays} ימים`,
-      expired: false,
-      urgent: false,
-      canExtend: false,
-    };
-  }
-
-  async function handleExtendItemExpiry(table, item) {
-    const baseDate =
-      item.expires_at && new Date(item.expires_at) > new Date()
-        ? new Date(item.expires_at)
-        : new Date();
-    baseDate.setDate(baseDate.getDate() + 30);
-    const newExpiresIso = baseDate.toISOString();
-
-    if (table === "exchange_items") {
-      setExchangeItems((prev) =>
-        prev.map((i) =>
-          i.id === item.id ? { ...i, expires_at: newExpiresIso } : i,
-        ),
-      );
-    } else if (table === "recommendations") {
-      setRecommendations((prev) =>
-        prev.map((r) =>
-          r.id === item.id ? { ...r, expires_at: newExpiresIso } : r,
-        ),
-      );
-    } else if (table === "announcements") {
-      setAnnouncements((prev) =>
-        prev.map((a) =>
-          a.id === item.id ? { ...a, expires_at: newExpiresIso } : a,
-        ),
-      );
-    } else if (table === "polls") {
-      setPolls((prev) =>
-        prev.map((p) =>
-          p.id === item.id ? { ...p, expires_at: newExpiresIso } : p,
-        ),
-      );
-    }
-
-    await supabase
-      .from(table)
-      .update({ expires_at: newExpiresIso })
-      .eq("id", item.id);
-  }
-
   function getFutureDateString(days) {
     const d = new Date();
     d.setDate(d.getDate() + days);
@@ -1297,6 +1289,8 @@ export default function App() {
       ? new Date(formExpiresAt + "T23:59:59").toISOString()
       : null;
 
+    let savedItemData = null;
+
     if (activeTab === "announcements") {
       const payload = {
         title: formTitle,
@@ -1323,7 +1317,10 @@ export default function App() {
           })
           .select()
           .single();
-        if (data) setAnnouncements((prev) => [data, ...prev]);
+        if (data) {
+          setAnnouncements((prev) => [data, ...prev]);
+          savedItemData = data;
+        }
       }
     } else if (activeTab === "exchange") {
       const defaultCat = activeGroup.type === "family" ? "סופר" : "כללי";
@@ -1355,7 +1352,10 @@ export default function App() {
           })
           .select()
           .single();
-        if (data) setExchangeItems((prev) => [data, ...prev]);
+        if (data) {
+          setExchangeItems((prev) => [data, ...prev]);
+          savedItemData = data;
+        }
       }
     } else if (activeTab === "events") {
       const chosenDate = formCategory || new Date().toISOString().split("T")[0];
@@ -1376,7 +1376,7 @@ export default function App() {
         description: formDesc,
         location: formExtra || "ייקבע בהמשך",
         checklist: formChecklist,
-        expires_at: chosenEndDate, // האירוע יישאר גלוי עד סוף הטיסה/חופשה
+        expires_at: chosenEndDate,
       };
       if (editingItem) {
         setEvents((prev) =>
@@ -1410,6 +1410,7 @@ export default function App() {
               ),
             ),
           );
+          savedItemData = data;
         }
       }
     } else if (activeTab === "recommendations") {
@@ -1440,7 +1441,10 @@ export default function App() {
           })
           .select()
           .single();
-        if (data) setRecommendations((prev) => [data, ...prev]);
+        if (data) {
+          setRecommendations((prev) => [data, ...prev]);
+          savedItemData = data;
+        }
       }
     } else if (activeTab === "polls") {
       const parsedOptions = pollOptionsText
@@ -1460,7 +1464,10 @@ export default function App() {
         })
         .select()
         .single();
-      if (data) setPolls((prev) => [data, ...prev]);
+      if (data) {
+        setPolls((prev) => [data, ...prev]);
+        savedItemData = data;
+      }
     } else if (activeTab === "collections") {
       const cleanLink = formExtra.trim()
         ? formExtra.trim().startsWith("http")
@@ -1492,7 +1499,10 @@ export default function App() {
           })
           .select()
           .single();
-        if (data) setCollections((prev) => [data, ...prev]);
+        if (data) {
+          setCollections((prev) => [data, ...prev]);
+          savedItemData = data;
+        }
       }
     } else if (activeTab === "contacts") {
       const payload = {
@@ -1520,6 +1530,26 @@ export default function App() {
     }
 
     setShowItemModal(false);
+
+    // הצגת באנר שיתוף לוואטסאפ מיד ביצירת פריט חדש
+    if (!editingItem && savedItemData) {
+      setSharePrompt({
+        type:
+          activeTab === "polls"
+            ? "poll"
+            : activeTab === "collections"
+              ? "collection"
+              : activeTab === "events"
+                ? "event"
+                : activeTab === "tasks"
+                  ? "task"
+                  : "announcement",
+        title: formTitle,
+        details: formDesc || "",
+        tab: activeTab,
+        itemId: savedItemData.id,
+      });
+    }
   }
 
   async function handleDeleteItem(table, id) {
@@ -1635,33 +1665,6 @@ export default function App() {
     }
   }
 
-  async function toggleReserveItem(item) {
-    const isReservedByMe =
-      item.status === "RESERVED" && item.reserved_by === currentUser;
-    const newStatus = isReservedByMe ? "AVAILABLE" : "RESERVED";
-    const newReservedBy = isReservedByMe ? null : currentUser;
-
-    setExchangeItems((prev) =>
-      prev.map((i) =>
-        i.id === item.id
-          ? { ...i, status: newStatus, reserved_by: newReservedBy }
-          : i,
-      ),
-    );
-    await supabase
-      .from("exchange_items")
-      .update({ status: newStatus, reserved_by: newReservedBy })
-      .eq("id", item.id);
-
-    if (newStatus === "RESERVED") {
-      const actionMsg =
-        activeGroup?.type === "family"
-          ? `${currentUser} קנה/ה את "${item.title}" ברשימת הקניות`
-          : `${currentUser} ביקש/ה לשמור את "${item.title}"`;
-      await sendTargetedNotification(item.owner_name, actionMsg);
-    }
-  }
-
   async function handleRsvp(event, statusKey) {
     const currentRsvps = event.rsvps || { going: [], maybe: [], declined: [] };
     const updatedRsvps = {
@@ -1714,31 +1717,6 @@ export default function App() {
       await sendTargetedNotification(
         event.organizer,
         `${currentUser} התנדב/ה להביא "${takenItemName}" ל${event.title}`,
-      );
-    }
-  }
-
-  async function toggleUpvote(rec) {
-    const currentUpvotes = rec.upvotes || [];
-    const hasUpvoted = currentUpvotes.includes(currentUser);
-    const updatedUpvotes = hasUpvoted
-      ? currentUpvotes.filter((u) => u !== currentUser)
-      : [...currentUpvotes, currentUser];
-
-    setRecommendations((prev) =>
-      prev.map((r) =>
-        r.id === rec.id ? { ...r, upvotes: updatedUpvotes } : r,
-      ),
-    );
-    await supabase
-      .from("recommendations")
-      .update({ upvotes: updatedUpvotes })
-      .eq("id", rec.id);
-
-    if (!hasUpvoted) {
-      await sendTargetedNotification(
-        rec.author,
-        `${currentUser} פרגן/ה להמלצה שלך: "${rec.title}"`,
       );
     }
   }
@@ -1951,7 +1929,7 @@ export default function App() {
                 <button
                   onClick={openProfileModal}
                   className="bg-indigo-700/80 hover:bg-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border border-indigo-400/30 transition"
-                  title="לחץ לעריכת השם והשיוך שלך"
+                  title="לחץ לעריכת השם והשיוך שלך בקבוצה"
                 >
                   <UserCog size={13} /> {currentUser}
                 </button>
@@ -2199,20 +2177,6 @@ export default function App() {
                     </button>
                   )}
                 </div>
-
-                {/*                 {((activeTab !== "announcements" &&
-                  activeTab !== "contacts" &&
-                  activeTab !== "collections" &&
-                  activeTab !== "tasks") ||
-                  isGroupAdmin) &&
-                  activeTab !== "tasks" && (
-                    <button
-                      onClick={() => openCreateItemModal()}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition"
-                    >
-                      <Plus size={15} /> הוסף חדש
-                    </button>
-                  )} */}
               </div>
 
               {/* 1. Announcements */}
@@ -2222,11 +2186,11 @@ export default function App() {
                   canManage={canManage}
                   isGroupAdmin={isGroupAdmin}
                   showExpired={showExpired}
+                  groupCode={activeGroup?.invite_code}
                   formatHebrewDate={formatHebrewDate}
                   openCreateItemModal={openCreateItemModal}
                   openEditItemModal={openEditItemModal}
                   handleDeleteItem={handleDeleteItem}
-                  // togglePinAnnouncement={togglePinAnnouncement}
                 />
               )}
 
@@ -2237,6 +2201,7 @@ export default function App() {
                   currentUser={currentUser}
                   canManage={canManage}
                   showExpired={showExpired}
+                  groupCode={activeGroup?.invite_code}
                   formatHebrewDate={formatHebrewDate}
                   openCreateItemModal={openCreateItemModal}
                   openEditItemModal={openEditItemModal}
@@ -2251,6 +2216,7 @@ export default function App() {
                   events={events}
                   activeGroup={activeGroup}
                   currentUser={currentUser}
+                  groupCode={activeGroup?.invite_code}
                   groupMembersList={groupMembersList}
                   canManage={canManage}
                   showExpired={showExpired}
@@ -2278,6 +2244,7 @@ export default function App() {
                   currentUser={currentUser}
                   canManage={canManage}
                   showExpired={showExpired}
+                  groupCode={activeGroup?.invite_code}
                   setShowExpired={setShowExpired}
                   formatHebrewDate={formatHebrewDate}
                   openCreateItemModal={openCreateItemModal}
@@ -2297,6 +2264,7 @@ export default function App() {
                   groupMembersList={groupMembersList}
                   canManage={canManage}
                   isAdmin={isGroupAdmin}
+                  groupCode={activeGroup?.invite_code}
                   formatHebrewDate={formatHebrewDate}
                   onCreateCollection={() => openCreateItemModal()}
                   onEditCollection={openEditItemModal}
@@ -2313,6 +2281,7 @@ export default function App() {
                   currentUser={currentUser}
                   canManage={canManage}
                   showExpired={showExpired}
+                  groupCode={activeGroup?.invite_code}
                   formatHebrewDate={formatHebrewDate}
                   openCreateItemModal={openCreateItemModal}
                   openEditItemModal={openEditItemModal}
@@ -2326,11 +2295,13 @@ export default function App() {
                   contacts={contacts}
                   currentUser={currentUser}
                   canManage={canManage}
+                  groupCode={activeGroup?.invite_code}
                   openCreateItemModal={openCreateItemModal}
                   openEditItemModal={openEditItemModal}
                   handleDeleteItem={handleDeleteItem}
                 />
               )}
+
               {/* 8. Tasks */}
               {activeTab === "tasks" && (
                 <TasksView
@@ -2343,6 +2314,46 @@ export default function App() {
             </main>
           )}
         </div>
+
+        {/* --- WhatsApp Share Prompt Banner --- */}
+        {sharePrompt && (
+          <div
+            dir="rtl"
+            className="fixed bottom-20 left-3 right-3 max-w-md mx-auto z-50 bg-emerald-600 text-white p-3.5 rounded-2xl shadow-xl border border-emerald-500 flex items-center justify-between gap-3"
+          >
+            <div className="text-xs space-y-0.5">
+              <p className="font-bold">נוצר בהצלחה! 🎉</p>
+              <p className="text-emerald-100">
+                רוצה לשלוח התראה לקבוצה בוואטסאפ?
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  shareToWhatsApp({
+                    ...sharePrompt,
+                    groupCode: activeGroup?.invite_code || "",
+                  });
+                  setSharePrompt(null);
+                }}
+                className="bg-white text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+              >
+                <Share2 size={14} /> שתף עכשיו
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSharePrompt(null)}
+                className="p-1 text-emerald-200 hover:text-white"
+                title="סגור"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Group Members List Modal */}
         {showMembersModal && activeGroup && (
@@ -2372,7 +2383,10 @@ export default function App() {
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {groupMembersList.map((m) => {
                     const mName = m.profiles?.display_name || "חבר קבוצה";
-                    const mBadge = m.profiles?.role_badge || "";
+                    const mUnit = m.unit_key ? `יחידה: ${m.unit_key}` : "";
+                    const mRel = m.member_relation
+                      ? `(${m.member_relation})`
+                      : "";
                     const isSelf = m.user_id === session?.user?.id;
 
                     return (
@@ -2389,9 +2403,9 @@ export default function App() {
                               </span>
                             )}
                           </div>
-                          {mBadge && (
-                            <div className="text-[11px] text-slate-500">
-                              {mBadge}
+                          {(mUnit || mRel) && (
+                            <div className="text-[11px] text-indigo-600 font-medium">
+                              {mUnit} {mRel}
                             </div>
                           )}
                         </div>
@@ -2412,11 +2426,7 @@ export default function App() {
                               <button
                                 onClick={() => toggleMemberRole(m)}
                                 className="p-1 text-slate-400 hover:text-indigo-600"
-                                title={
-                                  m.role === "admin"
-                                    ? "הורד לחבר רגיל"
-                                    : "מנה למנהל קבוצה"
-                                }
+                                title="שנה הרשאה"
                               >
                                 <UserCheck size={14} />
                               </button>
@@ -2447,7 +2457,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Profile Modal */}
+        {/* Profile / Per-Group Membership Modal */}
         {showProfileModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <form
@@ -2455,12 +2465,12 @@ export default function App() {
               className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl"
             >
               <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-                <UserCog size={20} className="text-indigo-600" /> עריכת פרופיל
-                אישי
+                <UserCog size={20} className="text-indigo-600" /> עריכת שיוך
+                בקבוצה: {activeGroup?.name}
               </h3>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  שם תצוגה
+                  שם תצוגה כללי
                 </label>
                 <input
                   type="text"
@@ -2472,12 +2482,25 @@ export default function App() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  שיוך / תפקיד (למשל: דירה 8 או אבא)
+                  יחידה / שם ילד / מספר דירה בקבוצה זו (למשל: ארי / דירה 1)
                 </label>
                 <input
                   type="text"
-                  value={editProfileBadge}
-                  onChange={(e) => setEditProfileBadge(e.target.value)}
+                  placeholder="למשל: ארי"
+                  value={editUnitKey}
+                  onChange={(e) => setEditUnitKey(e.target.value)}
+                  className="w-full border p-2.5 rounded-xl text-sm mt-1 font-bold text-indigo-700"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600">
+                  תפקיד / ייחוס בקבוצה זו (למשל: אבא / אמא / שוכר)
+                </label>
+                <input
+                  type="text"
+                  placeholder="למשל: אבא"
+                  value={editMemberRelation}
+                  onChange={(e) => setEditMemberRelation(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
                 />
               </div>
@@ -2575,7 +2598,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Create/Edit Item Modal (with Real-time Autocomplete from DB) */}
+        {/* Create/Edit Item Modal */}
         {showItemModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <form
@@ -2948,7 +2971,6 @@ export default function App() {
         )}
 
         {/* Group Modal */}
-        {/* Group Modal (Reorder & Toggle Tabs) */}
         {showGroupModal && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
             <form
@@ -3014,7 +3036,6 @@ export default function App() {
               </div>
 
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
-                {/* הוספת לשוניות כבויות - מופיע למעלה כדי שתמיד יהיה גלוי */}
                 {ALL_TABS_CONFIG.filter((t) => !groupEnabledTabs.includes(t.id))
                   .length > 0 && (
                   <div className="pb-2.5 border-b border-slate-200">
