@@ -8,6 +8,7 @@ import {
   Clock,
   CheckCircle2,
   Tag,
+  Share2,
 } from "lucide-react";
 
 export default function ExchangeView({
@@ -20,6 +21,7 @@ export default function ExchangeView({
   openEditItemModal,
   handleDeleteItem,
   toggleExchangeStatus,
+  labels,
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all"); // all | available | taken
@@ -71,6 +73,43 @@ export default function ExchangeView({
             className="w-full bg-white border border-slate-200 rounded-xl pr-8 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-400"
           />
         </div>
+
+        {/* כפתור שיתוף כל הרשימה הפעילה בוואטסאפ */}
+        <button
+          type="button"
+          onClick={() => {
+            // סינון רק של הפריטים שטרם נקנו/נמסרו
+            const activeItems = exchangeItems.filter((item) => {
+              const isTaken =
+                item.status === "taken" ||
+                item.status === "claimed" ||
+                Boolean(item.claimed_by);
+              return !isTaken;
+            });
+
+            if (activeItems.length === 0) {
+              alert("אין כרגע פריטים פעילים ברשימה לשיתוף! 🎉");
+              return;
+            }
+
+            const listText = activeItems
+              .map(
+                (item, idx) =>
+                  `${idx + 1}. ${item.title}${item.condition ? ` (${item.condition})` : ""}`,
+              )
+              .join("\n");
+
+            const fullMessage = `🛒 *רשימת קניות פעילה*\n\n${listText}\n\n*צפה והתעדכן בקבוצות שקטות*`;
+            window.open(
+              `https://wa.me/?text=${encodeURIComponent(fullMessage)}`,
+              "_blank",
+            );
+          }}
+          className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
+          title="שתף את הפריטים שטרם נקנו בוואטסאפ"
+        >
+          <Share2 size={14} /> שיתוף רשימה
+        </button>
 
         <button
           type="button"
@@ -216,7 +255,9 @@ export default function ExchangeView({
                     }`}
                   >
                     <CheckCircle2 size={13} />
-                    {isTaken ? "החזר לזמין" : "אני רוצה / סמן כנמסר"}
+                    {isTaken
+                      ? labels?.exchangeUndoBtn || "החזר לרשימה"
+                      : labels?.exchangeActionBtn || "שמור לי!"}
                   </button>
                 )}
               </div>

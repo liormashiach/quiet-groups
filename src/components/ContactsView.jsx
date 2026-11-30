@@ -27,7 +27,7 @@ export default function ContactsView({
           (c.name || "").toLowerCase().includes(q) ||
           (c.phone || "").toLowerCase().includes(q) ||
           (c.role || "").toLowerCase().includes(q) ||
-          (c.notes || "").toLowerCase().includes(q)
+          (c.note || "").toLowerCase().includes(q)
         );
       })
     : contacts;
@@ -119,8 +119,8 @@ export default function ContactsView({
                 )}
               </div>
 
-              {contact.notes && (
-                <p className="text-xs text-slate-600">{contact.notes}</p>
+              {contact.note && (
+                <p className="text-xs text-slate-600">{contact.note}</p>
               )}
 
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between">

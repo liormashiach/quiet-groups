@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { supabase } from "./supabaseClient";
 import {
   Megaphone,
@@ -137,6 +137,8 @@ export default function App() {
   const [formChecklist, setFormChecklist] = useState([]);
   const [newChecklistInput, setNewChecklistInput] = useState("");
   const [inlineItemInputs, setInlineItemInputs] = useState({});
+  const [isSaving, setIsSaving] = useState(false);
+  const savingLockRef = useRef(false); // נעילה מיידית למניעת לחיצה כפולה
 
   // Group Modal State
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -1273,7 +1275,7 @@ export default function App() {
     } else if (activeTab === "contacts") {
       setFormCategory(item.role || "");
       setFormExtra(item.phone || "");
-      setFormDesc(item.notes || "");
+      setFormDesc(item.note || "");
     } else if (activeTab === "collections") {
       setFormCategory(String(item.amount || "50"));
       setFormExtra(item.payment_link || "");
@@ -1284,271 +1286,295 @@ export default function App() {
 
   async function handleSaveItem(e) {
     e.preventDefault();
-    if (!formTitle.trim() || !activeGroup) return;
-    const expiresIso = formExpiresAt
-      ? new Date(formExpiresAt + "T23:59:59").toISOString()
-      : null;
+    if (!formTitle.trim() || !activeGroup || savingLockRef.current || isSaving)
+      return;
 
-    let savedItemData = null;
+    savingLockRef.current = true;
+    setIsSaving(true);
+    try {
+      const expiresIso = formExpiresAt
+        ? new Date(formExpiresAt + "T23:59:59").toISOString()
+        : null;
 
-    if (activeTab === "announcements") {
-      const payload = {
-        title: formTitle,
-        role: formCategory || "מנהל הקבוצה",
-        content: formDesc,
-        expires_at: expiresIso,
-      };
-      if (editingItem) {
-        setAnnouncements((prev) =>
-          prev.map((a) => (a.id === editingItem.id ? { ...a, ...payload } : a)),
-        );
-        await supabase
-          .from("announcements")
-          .update(payload)
-          .eq("id", editingItem.id);
-      } else {
-        const { data } = await supabase
-          .from("announcements")
-          .insert({
-            ...payload,
-            group_id: activeGroup.id,
-            author: currentUser,
-            pinned: true,
-          })
-          .select()
-          .single();
-        if (data) {
-          setAnnouncements((prev) => [data, ...prev]);
-          savedItemData = data;
-        }
-      }
-    } else if (activeTab === "exchange") {
-      const defaultCat = activeGroup.type === "family" ? "סופר" : "כללי";
-      const defaultDesc =
-        activeGroup.type === "family" ? formDesc || "יחידה 1" : "מצב מצוין";
-      const payload = {
-        title: formTitle,
-        category: formCategory || defaultCat,
-        condition: defaultDesc,
-        expires_at: expiresIso,
-      };
-      if (editingItem) {
-        setExchangeItems((prev) =>
-          prev.map((i) => (i.id === editingItem.id ? { ...i, ...payload } : i)),
-        );
-        await supabase
-          .from("exchange_items")
-          .update(payload)
-          .eq("id", editingItem.id);
-      } else {
-        const { data } = await supabase
-          .from("exchange_items")
-          .insert({
-            ...payload,
-            group_id: activeGroup.id,
-            owner_name: currentUser,
-            status: "AVAILABLE",
-            emoji: labels.exchangeEmoji,
-          })
-          .select()
-          .single();
-        if (data) {
-          setExchangeItems((prev) => [data, ...prev]);
-          savedItemData = data;
-        }
-      }
-    } else if (activeTab === "events") {
-      const chosenDate = formCategory || new Date().toISOString().split("T")[0];
-      const chosenEndDate =
-        formEndDate && formEndDate >= chosenDate ? formEndDate : chosenDate;
-      const isMultiDay = chosenEndDate > chosenDate;
+      let savedItemData = null;
 
-      const readableDate = isMultiDay
-        ? `${formatHebrewDate(chosenDate)} – ${formatHebrewDate(chosenEndDate)}`
-        : formatHebrewDate(chosenDate, formEventTime);
-
-      const payload = {
-        title: formTitle,
-        event_date: chosenDate,
-        end_date: chosenEndDate,
-        event_time: isMultiDay ? "" : formEventTime,
-        date_str: readableDate,
-        description: formDesc,
-        location: formExtra || "ייקבע בהמשך",
-        checklist: formChecklist,
-        expires_at: chosenEndDate,
-      };
-      if (editingItem) {
-        setEvents((prev) =>
-          prev
-            .map((ev) =>
-              ev.id === editingItem.id ? { ...ev, ...payload } : ev,
-            )
-            .sort((a, b) =>
-              `${a.event_date}${a.event_time}`.localeCompare(
-                `${b.event_date}${b.event_time}`,
-              ),
-            ),
-        );
-        await supabase.from("events").update(payload).eq("id", editingItem.id);
-      } else {
-        const { data } = await supabase
-          .from("events")
-          .insert({
-            ...payload,
-            group_id: activeGroup.id,
-            organizer: currentUser,
-            rsvps: { going: [currentUser], maybe: [], declined: [] },
-          })
-          .select()
-          .single();
-        if (data) {
-          setEvents((prev) =>
-            [...prev, data].sort((a, b) =>
-              `${a.event_date}${a.event_time}`.localeCompare(
-                `${b.event_date}${b.event_time}`,
-              ),
+      if (activeTab === "announcements") {
+        const payload = {
+          title: formTitle,
+          role: formCategory || "מנהל הקבוצה",
+          content: formDesc,
+          expires_at: expiresIso,
+        };
+        if (editingItem) {
+          setAnnouncements((prev) =>
+            prev.map((a) =>
+              a.id === editingItem.id ? { ...a, ...payload } : a,
             ),
           );
-          savedItemData = data;
+          await supabase
+            .from("announcements")
+            .update(payload)
+            .eq("id", editingItem.id);
+        } else {
+          const { data } = await supabase
+            .from("announcements")
+            .insert({
+              ...payload,
+              group_id: activeGroup.id,
+              author: currentUser,
+              pinned: true,
+            })
+            .select()
+            .single();
+          if (data) {
+            setAnnouncements((prev) => [data, ...prev]);
+            savedItemData = data;
+          }
         }
-      }
-    } else if (activeTab === "recommendations") {
-      const payload = {
-        title: formTitle,
-        category: formCategory || "מומלץ",
-        description: formDesc,
-        location_or_phone: formExtra,
-        expires_at: expiresIso,
-      };
-      if (editingItem) {
-        setRecommendations((prev) =>
-          prev.map((r) => (r.id === editingItem.id ? { ...r, ...payload } : r)),
-        );
-        await supabase
-          .from("recommendations")
-          .update(payload)
-          .eq("id", editingItem.id);
-      } else {
-        const { data } = await supabase
-          .from("recommendations")
-          .insert({
-            ...payload,
-            group_id: activeGroup.id,
-            author: currentUser,
-            upvotes: [currentUser],
-            emoji: "⭐",
-          })
-          .select()
-          .single();
-        if (data) {
-          setRecommendations((prev) => [data, ...prev]);
-          savedItemData = data;
-        }
-      }
-    } else if (activeTab === "polls") {
-      const parsedOptions = pollOptionsText
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((text, idx) => ({ id: idx + 1, text, votes: [] }));
-
-      const { data } = await supabase
-        .from("polls")
-        .insert({
-          group_id: activeGroup.id,
-          creator: currentUser,
-          question: formTitle,
-          options: parsedOptions,
+      } else if (activeTab === "exchange") {
+        const defaultCat = activeGroup.type === "family" ? "סופר" : "כללי";
+        const defaultDesc =
+          activeGroup.type === "family" ? formDesc || "יחידה 1" : "מצב מצוין";
+        const payload = {
+          title: formTitle,
+          category: formCategory || defaultCat,
+          condition: defaultDesc,
           expires_at: expiresIso,
-        })
-        .select()
-        .single();
-      if (data) {
-        setPolls((prev) => [data, ...prev]);
-        savedItemData = data;
-      }
-    } else if (activeTab === "collections") {
-      const cleanLink = formExtra.trim()
-        ? formExtra.trim().startsWith("http")
-          ? formExtra.trim()
-          : `https://${formExtra.trim()}`
-        : null;
-      const payload = {
-        title: formTitle,
-        amount: parseFloat(formCategory) || 0,
-        payment_link: cleanLink,
-        due_date: formExpiresAt || null,
-      };
-      if (editingItem) {
-        setCollections((prev) =>
-          prev.map((c) => (c.id === editingItem.id ? { ...c, ...payload } : c)),
-        );
-        await supabase
-          .from("collections")
-          .update(payload)
-          .eq("id", editingItem.id);
-      } else {
+        };
+        if (editingItem) {
+          setExchangeItems((prev) =>
+            prev.map((i) =>
+              i.id === editingItem.id ? { ...i, ...payload } : i,
+            ),
+          );
+          await supabase
+            .from("exchange_items")
+            .update(payload)
+            .eq("id", editingItem.id);
+        } else {
+          const { data } = await supabase
+            .from("exchange_items")
+            .insert({
+              ...payload,
+              group_id: activeGroup.id,
+              owner_name: currentUser,
+              status: "AVAILABLE",
+              emoji: labels.exchangeEmoji,
+            })
+            .select()
+            .single();
+          if (data) {
+            setExchangeItems((prev) => [data, ...prev]);
+            savedItemData = data;
+          }
+        }
+      } else if (activeTab === "events") {
+        const chosenDate =
+          formCategory || new Date().toISOString().split("T")[0];
+        const chosenEndDate =
+          formEndDate && formEndDate >= chosenDate ? formEndDate : chosenDate;
+        const isMultiDay = chosenEndDate > chosenDate;
+
+        const readableDate = isMultiDay
+          ? `${formatHebrewDate(chosenDate)} – ${formatHebrewDate(chosenEndDate)}`
+          : formatHebrewDate(chosenDate, formEventTime);
+
+        const payload = {
+          title: formTitle,
+          event_date: chosenDate,
+          end_date: chosenEndDate,
+          event_time: isMultiDay ? "" : formEventTime,
+          date_str: readableDate,
+          description: formDesc,
+          location: formExtra || "ייקבע בהמשך",
+          checklist: formChecklist,
+          expires_at: chosenEndDate,
+        };
+        if (editingItem) {
+          setEvents((prev) =>
+            prev
+              .map((ev) =>
+                ev.id === editingItem.id ? { ...ev, ...payload } : ev,
+              )
+              .sort((a, b) =>
+                `${a.event_date}${a.event_time}`.localeCompare(
+                  `${b.event_date}${b.event_time}`,
+                ),
+              ),
+          );
+          await supabase
+            .from("events")
+            .update(payload)
+            .eq("id", editingItem.id);
+        } else {
+          const { data } = await supabase
+            .from("events")
+            .insert({
+              ...payload,
+              group_id: activeGroup.id,
+              organizer: currentUser,
+              rsvps: { going: [currentUser], maybe: [], declined: [] },
+            })
+            .select()
+            .single();
+          if (data) {
+            setEvents((prev) =>
+              [...prev, data].sort((a, b) =>
+                `${a.event_date}${a.event_time}`.localeCompare(
+                  `${b.event_date}${b.event_time}`,
+                ),
+              ),
+            );
+            savedItemData = data;
+          }
+        }
+      } else if (activeTab === "recommendations") {
+        const payload = {
+          title: formTitle,
+          category: formCategory || "מומלץ",
+          description: formDesc,
+          location_or_phone: formExtra,
+          expires_at: expiresIso,
+        };
+        if (editingItem) {
+          setRecommendations((prev) =>
+            prev.map((r) =>
+              r.id === editingItem.id ? { ...r, ...payload } : r,
+            ),
+          );
+          await supabase
+            .from("recommendations")
+            .update(payload)
+            .eq("id", editingItem.id);
+        } else {
+          const { data } = await supabase
+            .from("recommendations")
+            .insert({
+              ...payload,
+              group_id: activeGroup.id,
+              author: currentUser,
+              upvotes: [currentUser],
+              emoji: "⭐",
+            })
+            .select()
+            .single();
+          if (data) {
+            setRecommendations((prev) => [data, ...prev]);
+            savedItemData = data;
+          }
+        }
+      } else if (activeTab === "polls") {
+        const parsedOptions = pollOptionsText
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((text, idx) => ({ id: idx + 1, text, votes: [] }));
+
         const { data } = await supabase
-          .from("collections")
+          .from("polls")
           .insert({
-            ...payload,
             group_id: activeGroup.id,
             creator: currentUser,
-            paid_users: [],
+            question: formTitle,
+            options: parsedOptions,
+            expires_at: expiresIso,
           })
           .select()
           .single();
         if (data) {
-          setCollections((prev) => [data, ...prev]);
+          setPolls((prev) => [data, ...prev]);
           savedItemData = data;
         }
+      } else if (activeTab === "collections") {
+        const cleanLink = formExtra.trim()
+          ? formExtra.trim().startsWith("http")
+            ? formExtra.trim()
+            : `https://${formExtra.trim()}`
+          : null;
+        const payload = {
+          title: formTitle,
+          amount: parseFloat(formCategory) || 0,
+          payment_link: cleanLink,
+          due_date: formExpiresAt || null,
+        };
+        if (editingItem) {
+          setCollections((prev) =>
+            prev.map((c) =>
+              c.id === editingItem.id ? { ...c, ...payload } : c,
+            ),
+          );
+          await supabase
+            .from("collections")
+            .update(payload)
+            .eq("id", editingItem.id);
+        } else {
+          const { data } = await supabase
+            .from("collections")
+            .insert({
+              ...payload,
+              group_id: activeGroup.id,
+              creator: currentUser,
+              paid_users: [],
+            })
+            .select()
+            .single();
+          if (data) {
+            setCollections((prev) => [data, ...prev]);
+            savedItemData = data;
+          }
+        }
+      } else if (activeTab === "contacts") {
+        const payload = {
+          name: formTitle,
+          role: formCategory || "איש קשר",
+          phone: formExtra,
+          note: formDesc,
+        };
+        if (editingItem) {
+          setContacts((prev) =>
+            prev.map((c) =>
+              c.id === editingItem.id ? { ...c, ...payload } : c,
+            ),
+          );
+          await supabase
+            .from("contacts")
+            .update(payload)
+            .eq("id", editingItem.id);
+        } else {
+          const { data } = await supabase
+            .from("contacts")
+            .insert({ ...payload, group_id: activeGroup.id })
+            .select()
+            .single();
+          if (data) setContacts((prev) => [...prev, data]);
+        }
       }
-    } else if (activeTab === "contacts") {
-      const payload = {
-        name: formTitle,
-        role: formCategory || "איש קשר",
-        phone: formExtra,
-        notes: formDesc,
-      };
-      if (editingItem) {
-        setContacts((prev) =>
-          prev.map((c) => (c.id === editingItem.id ? { ...c, ...payload } : c)),
-        );
-        await supabase
-          .from("contacts")
-          .update(payload)
-          .eq("id", editingItem.id);
-      } else {
-        const { data } = await supabase
-          .from("contacts")
-          .insert({ ...payload, group_id: activeGroup.id })
-          .select()
-          .single();
-        if (data) setContacts((prev) => [...prev, data]);
+
+      setShowItemModal(false);
+
+      if (!editingItem && savedItemData) {
+        setSharePrompt({
+          type:
+            activeTab === "polls"
+              ? "poll"
+              : activeTab === "collections"
+                ? "collection"
+                : activeTab === "events"
+                  ? "event"
+                  : activeTab === "tasks"
+                    ? "task"
+                    : "announcement",
+          title: formTitle,
+          details: formDesc || "",
+          tab: activeTab,
+          itemId: savedItemData.id,
+        });
       }
-    }
-
-    setShowItemModal(false);
-
-    // הצגת באנר שיתוף לוואטסאפ מיד ביצירת פריט חדש
-    if (!editingItem && savedItemData) {
-      setSharePrompt({
-        type:
-          activeTab === "polls"
-            ? "poll"
-            : activeTab === "collections"
-              ? "collection"
-              : activeTab === "events"
-                ? "event"
-                : activeTab === "tasks"
-                  ? "task"
-                  : "announcement",
-        title: formTitle,
-        details: formDesc || "",
-        tab: activeTab,
-        itemId: savedItemData.id,
-      });
+    } catch (err) {
+      console.error("שגיאה בשמירת הפריט:", err);
+    } finally {
+      savingLockRef.current = false;
+      setIsSaving(false);
     }
   }
 
@@ -2116,7 +2142,11 @@ export default function App() {
             )}
           </header>
 
-          {!activeGroup ? (
+          {loading ? (
+            <div className="p-8 text-center py-20 text-slate-400 text-xs">
+              טוען את הנתונים שלך... ⏳
+            </div>
+          ) : !activeGroup ? (
             <div className="p-8 text-center space-y-4 mt-10">
               <div className="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-3xl flex items-center justify-center mx-auto">
                 <Users size={30} />
@@ -2207,6 +2237,7 @@ export default function App() {
                   openEditItemModal={openEditItemModal}
                   handleDeleteItem={handleDeleteItem}
                   toggleExchangeStatus={toggleExchangeStatus}
+                  labels={labels}
                 />
               )}
 
@@ -2260,6 +2291,7 @@ export default function App() {
                   collections={collections}
                   activeGroup={activeGroup}
                   currentUser={currentUser}
+                  userUnitKey={userUnitKey}
                   userRoleBadge={profile?.role_badge || ""}
                   groupMembersList={groupMembersList}
                   canManage={canManage}
@@ -2954,9 +2986,10 @@ export default function App() {
               <div className="flex gap-2 pt-2">
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold"
+                  disabled={isSaving}
+                  className="flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white py-2 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2"
                 >
-                  שמור
+                  {isSaving ? "שומר..." : "שמור"}
                 </button>
                 <button
                   type="button"

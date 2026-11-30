@@ -18,6 +18,7 @@ export default function CollectionsView({
   collections = [],
   activeGroup,
   currentUser,
+  userUnitKey = "",
   userRoleBadge = "",
   groupMembersList = [],
   canManage,
@@ -86,8 +87,7 @@ export default function CollectionsView({
       m.profiles?.display_name === currentUser.split(" ")[0],
   );
   const myDefaultUnit =
-    myCurrentMemberRecord?.unit_key?.trim() ||
-    userRoleBadge.trim() ||
+    userUnitKey.trim() ||
     allUnits.find((u) => u.members.some((m) => m.includes(currentUser)))
       ?.unitName ||
     allUnits[0]?.unitName ||
