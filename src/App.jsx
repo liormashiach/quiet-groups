@@ -39,6 +39,7 @@ import {
   ShoppingCart,
   Utensils,
   RotateCcw,
+  Wrench,
 } from "lucide-react";
 
 import TasksView from "./components/TasksView";
@@ -50,6 +51,7 @@ import PollsView from "./components/PollsView";
 import ExchangeView from "./components/ExchangeView";
 import RecommendationsView from "./components/RecommendationsView";
 import ContactsView from "./components/ContactsView";
+import MaintenanceView from "./components/MaintenanceView";
 import { shareToWhatsApp } from "./utils/whatsappShare";
 
 export default function App() {
@@ -156,6 +158,16 @@ export default function App() {
     "contacts",
   ]);
 
+  // Assets & Maintenance State
+  const [assets, setAssets] = useState([]);
+  const [showAssetModal, setShowAssetModal] = useState(false);
+  const [editingAsset, setEditingAsset] = useState(null);
+  const [formAssetName, setFormAssetName] = useState("");
+  const [formAssetCategory, setFormAssetCategory] = useState("מוצרי חשמל");
+  const [formAssetInterval, setFormAssetInterval] = useState("365");
+  const [formAssetLastDate, setFormAssetLastDate] = useState("");
+  const [formAssetNotes, setFormAssetNotes] = useState("");
+
   // זיהוי שיוך המשתמש הנוכחי בקבוצה הפעילה מתוך group_members
   const currentMembership = groupMembersList.find(
     (m) => m.user_id === session?.user?.id,
@@ -178,6 +190,7 @@ export default function App() {
     { id: "recommendations", label: "המלצות", icon: Sparkles },
     { id: "contacts", label: "טלפונים", icon: Phone },
     { id: "tasks", label: "משימות", icon: Check },
+    { id: "maintenance", label: "תחזוקה", icon: Wrench },
   ];
 
   // קריאת פרמטרים מה-URL בעת כניסה מקישור שיתוף (Deep Link)
@@ -370,6 +383,188 @@ export default function App() {
       });
     });
     setFilteredCatalogSuggestions(Object.values(grouped).slice(0, 6));
+  }
+
+  async function fetchGroupData(groupId) {
+    setLoading(true);
+    const [
+      annRes,
+      exRes,
+      evRes,
+      recRes,
+      pollRes,
+      contactRes,
+      colRes,
+      tasksRes,
+      assetsRes,
+    ] = await Promise.all([
+      supabase
+        .from("announcements")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("exchange_items")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("events")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("event_date", { ascending: true })
+        .order("event_time", { ascending: true }),
+      supabase
+        .from("recommendations")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("polls")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("contacts")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("collections")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("tasks")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("assets")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false }),
+    ]);
+
+    setAnnouncements(annRes.data || []);
+    setExchangeItems(exRes.data || []);
+    setEvents(evRes.data || []);
+    setRecommendations(recRes.data || []);
+    setPolls(pollRes.data || []);
+    setContacts(contactRes.data || []);
+    setCollections(colRes.data || []);
+    setTasks(tasksRes.data || []);
+    setAssets(assetsRes.data || []);
+    setLoading(false);
+  }
+
+  function openCreateAssetModal() {
+    setEditingAsset(null);
+    setFormAssetName("");
+    setFormAssetCategory("מוצרי חשמל");
+    setFormAssetInterval("365");
+    setFormAssetLastDate(new Date().toISOString().split("T")[0]);
+    setFormAssetNotes("");
+    setShowAssetModal(true);
+  }
+
+  function openEditAssetModal(asset) {
+    setEditingAsset(asset);
+    setFormAssetName(asset.name || "");
+    setFormAssetCategory(asset.category || "מוצרי חשמל");
+    setFormAssetInterval(String(asset.interval_days || 365));
+    setFormAssetLastDate(asset.last_service_date || "");
+    setFormAssetNotes(asset.notes || "");
+    setShowAssetModal(true);
+  }
+
+  async function handleSaveAsset(e) {
+    e.preventDefault();
+    if (!formAssetName.trim() || !activeGroup) return;
+
+    const payload = {
+      group_id: activeGroup.id,
+      name: formAssetName.trim(),
+      category: formAssetCategory,
+      interval_days: parseInt(formAssetInterval, 10) || 365,
+      last_service_date: formAssetLastDate || null,
+      notes: formAssetNotes.trim(),
+    };
+
+    console.log("Attempting to save asset payload:", payload);
+
+    if (editingAsset) {
+      setAssets((prev) =>
+        prev.map((a) => (a.id === editingAsset.id ? { ...a, ...payload } : a)),
+      );
+      const { error } = await supabase
+        .from("assets")
+        .update(payload)
+        .eq("id", editingAsset.id);
+      if (error) console.error("Error updating asset:", error.message);
+    } else {
+      const { data, error } = await supabase
+        .from("assets")
+        .insert(payload)
+        .select()
+        .single();
+
+      if (error) {
+        console.error("Supabase Insert Asset Error:", error);
+        alert("שגיאה בשמירת הנכס: " + error.message);
+      } else {
+        console.log("Asset saved successfully:", data);
+        if (data) setAssets((prev) => [data, ...prev]);
+      }
+    }
+    setShowAssetModal(false);
+  }
+
+  async function handleDeleteAsset(id) {
+    if (!window.confirm("למחוק את הנכס הזה מהמעקב?")) return;
+    setAssets((prev) => prev.filter((a) => a.id !== id));
+    await supabase.from("assets").delete().eq("id", id);
+  }
+
+  // מודול 6: המרת תוצאות סקר לאירוע ביומן
+  // מודול 6: המרת תוצאות סקר לאירוע ביומן (לפי תאריך התפוגה של הסקר או ברירת מחדל)
+  async function convertPollOptionToEvent(poll, winningOptionText) {
+    if (!activeGroup) return;
+
+    // שימוש בתאריך התפוגה של הסקר אם קיים, אחרת תאריך היום
+    const targetDate = poll.expires_at
+      ? poll.expires_at.split("T")[0]
+      : new Date().toISOString().split("T")[0];
+
+    const newEventPayload = {
+      group_id: activeGroup.id,
+      title: `${poll.question}: ${winningOptionText}`,
+      event_date: targetDate,
+      end_date: targetDate,
+      event_time: "19:00",
+      date_str: formatHebrewDate(targetDate, "19:00"),
+      description: `נוצר אוטומטית מתוך סקר קבוצתי: "${poll.question}"`,
+      location: "ייקבע בהמשך",
+      checklist: [],
+      organizer: currentUser,
+      rsvps: { going: [currentUser], maybe: [], declined: [] },
+    };
+
+    const { data, error } = await supabase
+      .from("events")
+      .insert(newEventPayload)
+      .select()
+      .single();
+
+    if (!error && data) {
+      setEvents((prev) => [...prev, data]);
+      alert(
+        `הסקר הומר בהצלחה לאירוע ביומן לתאריך ${formatHebrewDate(targetDate)}! 🎉`,
+      );
+      setActiveTab("events");
+    } else {
+      console.error("שגיאה בהמרת סקר לאירוע:", error?.message);
+    }
   }
 
   // 1. Session & Auth Listener
@@ -710,23 +905,32 @@ export default function App() {
   }
 
   async function toggleExchangeStatus(item) {
-    const isCurrentlyTaken =
-      item.status === "taken" ||
-      item.status === "claimed" ||
-      Boolean(item.claimed_by);
+    const currentStatus = (item.status || "").toLowerCase();
+    const isTaken =
+      currentStatus === "taken" ||
+      currentStatus === "claimed" ||
+      currentStatus === "reserved" ||
+      Boolean(item.reserved_by);
 
-    const updatedFields = isCurrentlyTaken
-      ? { status: "available", claimed_by: null }
-      : { status: "taken", claimed_by: currentUser };
+    // אם הפריט תפוס - נשחרר אותו, ואם הוא פנוי - נסמן אותו בשמך
+    const updatedFields = isTaken
+      ? { status: "AVAILABLE", reserved_by: null }
+      : { status: "RESERVED", reserved_by: currentUser };
 
+    // עדכון מקומי מהיר בממשק
     setExchangeItems((prev) =>
       prev.map((i) => (i.id === item.id ? { ...i, ...updatedFields } : i)),
     );
 
-    await supabase
+    // עדכון מול מסד הנתונים Supabase
+    const { error } = await supabase
       .from("exchange_items")
       .update(updatedFields)
       .eq("id", item.id);
+
+    if (error) {
+      console.error("שגיאה בעדכון סטטוס פריט ב-DB:", error.message);
+    }
   }
 
   useEffect(() => {
@@ -800,72 +1004,6 @@ export default function App() {
       supabase.removeChannel(channel);
     };
   }, [currentUser]);
-
-  async function fetchGroupData(groupId) {
-    setLoading(true);
-    const [
-      annRes,
-      exRes,
-      evRes,
-      recRes,
-      pollRes,
-      contactRes,
-      colRes,
-      tasksRes,
-    ] = await Promise.all([
-      supabase
-        .from("announcements")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("exchange_items")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("events")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("event_date", { ascending: true })
-        .order("event_time", { ascending: true }),
-      supabase
-        .from("recommendations")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("polls")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("contacts")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("collections")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("tasks")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-    ]);
-
-    setAnnouncements(annRes.data || []);
-    setExchangeItems(exRes.data || []);
-    setEvents(evRes.data || []);
-    setRecommendations(recRes.data || []);
-    setPolls(pollRes.data || []);
-    setContacts(contactRes.data || []);
-    setCollections(colRes.data || []);
-    setTasks(tasksRes.data || []);
-    setLoading(false);
-  }
 
   async function fetchNotifications() {
     const { data } = await supabase
@@ -1912,11 +2050,11 @@ export default function App() {
                 </button>
 
                 <div className="flex items-center my-2">
-                  <div className="flex-grow border-t border-slate-200"></div>
+                  <div className="grow border-t border-slate-200"></div>
                   <span className="px-3 text-xs text-slate-400">
                     או באמצעות אימייל
                   </span>
-                  <div className="flex-grow border-t border-slate-200"></div>
+                  <div className="grow border-t border-slate-200"></div>
                 </div>
               </>
             )}
@@ -2243,6 +2381,7 @@ export default function App() {
                     {activeTab === "polls" && labels.pollsTitle}
                     {activeTab === "collections" && labels.collectionsTitle}
                     {activeTab === "contacts" && labels.contactsTitle}
+                    {activeTab === "maintenance" && "🛠️ מעקב תחזוקה ונכסים"}
                   </h2>
                   {[
                     "announcements",
@@ -2339,6 +2478,7 @@ export default function App() {
                   openEditItemModal={openEditItemModal}
                   handleDeleteItem={handleDeleteItem}
                   handleVotePoll={handleVotePoll}
+                  convertPollOptionToEvent={convertPollOptionToEvent}
                 />
               )}
 
@@ -2398,6 +2538,18 @@ export default function App() {
                   currentUser={currentUser}
                   displayName={profile?.display_name}
                   groupMembersList={groupMembersList}
+                />
+              )}
+
+              {/* 9. Maintenance / Assets */}
+              {activeTab === "maintenance" && (
+                <MaintenanceView
+                  assets={assets}
+                  canManage={canManage}
+                  openCreateAssetModal={openCreateAssetModal}
+                  openEditAssetModal={openEditAssetModal}
+                  handleDeleteAsset={handleDeleteAsset}
+                  formatHebrewDate={formatHebrewDate}
                 />
               )}
             </main>
@@ -2679,6 +2831,115 @@ export default function App() {
                   type="button"
                   onClick={() => setShowJoinModal(false)}
                   className="px-4 py-2.5 bg-slate-100 text-slate-600 rounded-xl text-sm"
+                >
+                  ביטול
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Asset Modal */}
+        {showAssetModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <form
+              onSubmit={handleSaveAsset}
+              className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl"
+            >
+              <div className="flex justify-between items-center border-b pb-2">
+                <h3 className="font-bold text-slate-800 text-base">
+                  {editingAsset ? "עריכת נכס / מכשיר" : "הוספת נכס חדש למעקב"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowAssetModal(false)}
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600">
+                  שם הנכס / מכשיר
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="למשל: מזגן סלון / נינג'ה גריל / דוד שמש"
+                  value={formAssetName}
+                  onChange={(e) => setFormAssetName(e.target.value)}
+                  className="w-full border p-2.5 rounded-xl text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600">
+                  קטגוריה
+                </label>
+                <select
+                  value={formAssetCategory}
+                  onChange={(e) => setFormAssetCategory(e.target.value)}
+                  className="w-full border p-2.5 rounded-xl text-sm bg-white mt-1"
+                >
+                  <option value="מוצרי חשמל">⚡ מוצרי חשמל</option>
+                  <option value="רכב ותחבורה">🚗 רכב ותחבורה</option>
+                  <option value="תשתיות הבית">🏠 תשתיות הבית</option>
+                  <option value="ביטוחים ואחריות">🛡️ ביטוחים ואחריות</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs font-bold text-slate-600">
+                    תדירות טיפול (בימים)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={formAssetInterval}
+                    onChange={(e) => setFormAssetInterval(e.target.value)}
+                    className="w-full border p-2.5 rounded-xl text-sm mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600">
+                    טיפול אחרון
+                  </label>
+                  <input
+                    type="date"
+                    value={formAssetLastDate}
+                    onChange={(e) => setFormAssetLastDate(e.target.value)}
+                    className="w-full border p-2 rounded-xl text-xs mt-1"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600">
+                  הערות / דגם / איש קשר
+                </label>
+                <textarea
+                  placeholder="למשל: דגם DG551, פילטר להחלפה כל חצי שנה..."
+                  value={formAssetNotes}
+                  onChange={(e) => setFormAssetNotes(e.target.value)}
+                  className="w-full border p-2.5 rounded-xl text-sm mt-1"
+                  rows={2}
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold"
+                >
+                  שמור נכס
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAssetModal(false)}
+                  className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
                   ביטול
                 </button>
@@ -3274,7 +3535,9 @@ export default function App() {
                             ? "המלצות"
                             : tab.id === "tasks"
                               ? "משימות"
-                              : "טלפונים";
+                              : tab.id === "maintenance"
+                                ? "תחזוקה"
+                                : "טלפונים";
 
               return (
                 <button

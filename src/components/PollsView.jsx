@@ -8,6 +8,7 @@ import {
   Clock,
   Archive,
   Share2,
+  CalendarPlus,
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
 
@@ -22,6 +23,7 @@ export default function PollsView({
   openEditItemModal,
   handleDeleteItem,
   handleVotePoll,
+  convertPollOptionToEvent,
   groupCode = "",
 }) {
   function isItemExpired(item) {
@@ -260,6 +262,31 @@ export default function PollsView({
                   );
                 })}
               </div>
+
+              {/* מודול 6: המרת אפשרות מהסקר לאירוע ביומן */}
+              {canManage(poll.creator) &&
+                typeof convertPollOptionToEvent === "function" &&
+                normalizedOptions.length > 0 && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 bg-indigo-50/50 p-2.5 rounded-xl space-y-1.5">
+                    <span className="text-[11px] text-indigo-800 font-bold flex items-center gap-1">
+                      <CalendarPlus size={13} /> הפוך תוצאה לאירוע ביומן:
+                    </span>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {normalizedOptions.map((opt) => (
+                        <button
+                          key={`conv-${opt.optId}`}
+                          type="button"
+                          onClick={() =>
+                            convertPollOptionToEvent(poll, opt.optText)
+                          }
+                          className="bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xs transition flex items-center gap-1"
+                        >
+                          📅 {opt.optText}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
             </div>
           );
         })

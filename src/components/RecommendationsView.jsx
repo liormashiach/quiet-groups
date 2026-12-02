@@ -8,6 +8,8 @@ import {
   Clock,
   Star,
   MapPin,
+  ExternalLink,
+  Play,
 } from "lucide-react";
 
 export default function RecommendationsView({
@@ -25,6 +27,24 @@ export default function RecommendationsView({
   function isItemExpired(item) {
     if (!item?.expires_at) return false;
     return new Date(item.expires_at) < new Date();
+  }
+
+  // חילוץ קישור ראשון מתוך שדות ההמלצה
+  function extractLink(rec) {
+    const combined = `${rec.location_or_phone || ""} ${rec.description || ""} ${rec.title || ""}`;
+    const match = combined.match(/(https?:\/\/[^\s]+)/);
+    return match ? match[0] : null;
+  }
+
+  // זיהוי וחילוץ מזהה סרטון מתוך קישור של YouTube
+  function getYouTubeEmbedUrl(url) {
+    if (!url) return null;
+    const regExp =
+      /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+    const match = url.match(regExp);
+    return match && match[2].length === 11
+      ? `https://www.youtube.com/embed/${match[2]}`
+      : null;
   }
 
   const visibleItems = showExpired
@@ -91,74 +111,107 @@ export default function RecommendationsView({
           )}
         </div>
       ) : (
-        filteredItems.map((rec) => (
-          <div
-            key={rec.id}
-            className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2.5 transition"
-          >
-            <div className="flex justify-between items-start gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {rec.category && (
-                  <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold flex items-center gap-1">
-                    <Star size={10} /> {rec.category}
-                  </span>
-                )}
-                {rec.location && (
-                  <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium flex items-center gap-1">
-                    <MapPin size={10} /> {rec.location}
-                  </span>
-                )}
-                {rec.expires_at && (
-                  <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Clock size={10} /> עד{" "}
-                    {formatHebrewDate(rec.expires_at.split("T")[0])}
-                  </span>
+        filteredItems.map((rec) => {
+          const linkUrl = extractLink(rec);
+          const ytEmbed = getYouTubeEmbedUrl(linkUrl);
+
+          return (
+            <div
+              key={rec.id}
+              className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2.5 transition"
+            >
+              <div className="flex justify-between items-start gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {rec.category && (
+                    <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold flex items-center gap-1">
+                      <Star size={10} /> {rec.category}
+                    </span>
+                  )}
+                  {rec.location && (
+                    <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium flex items-center gap-1">
+                      <MapPin size={10} /> {rec.location}
+                    </span>
+                  )}
+                  {rec.expires_at && (
+                    <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <Clock size={10} /> עד{" "}
+                      {formatHebrewDate(rec.expires_at.split("T")[0])}
+                    </span>
+                  )}
+                </div>
+
+                {canManage(rec.author) && (
+                  <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditItemModal(rec)}
+                      className="p-1 hover:text-indigo-600"
+                      title="ערוך המלצה"
+                    >
+                      <Edit2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleDeleteItem("recommendations", rec.id)
+                      }
+                      className="p-1 hover:text-rose-600"
+                      title="מחק המלצה"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 )}
               </div>
 
-              {canManage(rec.author) && (
-                <div className="flex items-center gap-1 text-slate-400 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditItemModal(rec)}
-                    className="p-1 hover:text-indigo-600"
-                    title="ערוך המלצה"
-                  >
-                    <Edit2 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteItem("recommendations", rec.id)}
-                    className="p-1 hover:text-rose-600"
-                    title="מחק המלצה"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+              <div>
+                <h3 className="font-bold text-slate-800 text-base">
+                  {rec.title}
+                </h3>
+                {rec.description && (
+                  <p className="text-sm text-slate-600 mt-0.5 whitespace-pre-line leading-relaxed">
+                    {rec.description}
+                  </p>
+                )}
+              </div>
+
+              {/* תצוגה מקדימה ל-YouTube אם קיים לינק תואם */}
+              {ytEmbed ? (
+                <div className="relative w-full pt-[56.25%] rounded-xl overflow-hidden bg-slate-900 shadow-inner mt-2">
+                  <iframe
+                    src={ytEmbed}
+                    title={rec.title}
+                    className="absolute top-0 left-0 w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  ></iframe>
                 </div>
+              ) : (
+                linkUrl && (
+                  <div className="pt-1">
+                    <a
+                      href={linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-xs"
+                    >
+                      <ExternalLink size={13} /> פתח קישור / צפייה
+                    </a>
+                  </div>
+                )
               )}
-            </div>
 
-            <div>
-              <h3 className="font-bold text-slate-800 text-base">
-                {rec.title}
-              </h3>
-              {rec.description && (
-                <p className="text-sm text-slate-600 mt-0.5 whitespace-pre-line leading-relaxed">
-                  {rec.description}
-                </p>
-              )}
+              <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
+                <span>הומלץ ע״י {rec.author}</span>
+                {rec.created_at && (
+                  <span>
+                    {new Date(rec.created_at).toLocaleDateString("he-IL")}
+                  </span>
+                )}
+              </div>
             </div>
-
-            <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
-              <span>הומלץ ע״י {rec.author}</span>
-              {rec.created_at && (
-                <span>
-                  {new Date(rec.created_at).toLocaleDateString("he-IL")}
-                </span>
-              )}
-            </div>
-          </div>
-        ))
+          );
+        })
       )}
     </div>
   );

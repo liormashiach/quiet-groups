@@ -163,9 +163,12 @@ export default function ExchangeView({
         </div>
       ) : (
         filteredItems.map((item) => {
+          const currentStatus = (item.status || "").toLowerCase();
           const isTaken =
-            item.status === "taken" ||
-            item.status === "claimed" ||
+            currentStatus === "taken" ||
+            currentStatus === "claimed" ||
+            currentStatus === "reserved" ||
+            Boolean(item.reserved_by) ||
             Boolean(item.claimed_by);
 
           return (
@@ -189,7 +192,12 @@ export default function ExchangeView({
                   )}
                   {isTaken && (
                     <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
-                      ✓ {item.claimed_by ? `נמסר ל-${item.claimed_by}` : "נמסר"}
+                      ✓{" "}
+                      {item.reserved_by
+                        ? `נקנה ע״י ${item.reserved_by}`
+                        : item.claimed_by
+                          ? `נמסר ל-${item.claimed_by}`
+                          : "נקנה"}
                     </span>
                   )}
                   {item.expires_at && (
@@ -199,31 +207,10 @@ export default function ExchangeView({
                     </span>
                   )}
                 </div>
-
-                {canManage(item.owner_name) && (
-                  <div className="flex items-center gap-1 text-slate-400 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditItemModal(item)}
-                      className="p-1 hover:text-indigo-600"
-                      title="ערוך פריט"
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleDeleteItem("exchange_items", item.id)
-                      }
-                      className="p-1 hover:text-rose-600"
-                      title="מחק פריט"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                )}
+                {/* שאר כפתורי העריכה/מחיקה */}
               </div>
 
+              {/* כותרת ותיאור */}
               <div>
                 <h3
                   className={`font-bold text-base ${
@@ -239,6 +226,7 @@ export default function ExchangeView({
                 )}
               </div>
 
+              {/* כפתור הפעולה (קניתי / החזר לרשימה) */}
               <div className="flex justify-between items-center pt-2 border-t border-slate-100">
                 <span className="text-[11px] text-slate-400">
                   פורסם ע״י {item.owner_name}
@@ -257,7 +245,7 @@ export default function ExchangeView({
                     <CheckCircle2 size={13} />
                     {isTaken
                       ? labels?.exchangeUndoBtn || "החזר לרשימה"
-                      : labels?.exchangeActionBtn || "שמור לי!"}
+                      : labels?.exchangeActionBtn || "קניתי ✅"}
                   </button>
                 )}
               </div>
