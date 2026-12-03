@@ -2886,6 +2886,7 @@ export default function App() {
                   <option value="רכב ותחבורה">🚗 רכב ותחבורה</option>
                   <option value="תשתיות הבית">🏠 תשתיות הבית</option>
                   <option value="ביטוחים ואחריות">🛡️ ביטוחים ואחריות</option>
+                  <option value="בריאות וגוף-נפש">🩺 בריאות וגוף-נפש</option>
                 </select>
               </div>
 
