@@ -2333,6 +2333,81 @@ export default function App() {
                     </button>
                   </div>
                 )}
+
+                {/* Executive KPI Bar (SAP Fiori Style Dashboard) */}
+                {activeGroup && (
+                  <div className="px-4 pt-3">
+                    <div className="grid grid-cols-4 gap-2">
+                      {/* קניות פתוחות */}
+                      <div
+                        onClick={() => setActiveTab("exchange")}
+                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-indigo-300 transition"
+                      >
+                        <div className="text-[10px] text-slate-400 font-bold">
+                          🛒 קניות
+                        </div>
+                        <div className="text-base font-extrabold text-indigo-600 mt-0.5">
+                          {
+                            exchangeItems.filter((i) => {
+                              const status = (i.status || "").toLowerCase();
+                              return (
+                                status !== "taken" &&
+                                status !== "claimed" &&
+                                !i.reserved_by
+                              );
+                            }).length
+                          }
+                        </div>
+                      </div>
+
+                      {/* אירועים קרובים */}
+                      <div
+                        onClick={() => setActiveTab("events")}
+                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-emerald-300 transition"
+                      >
+                        <div className="text-[10px] text-slate-400 font-bold">
+                          📅 אירועים
+                        </div>
+                        <div className="text-base font-extrabold text-emerald-600 mt-0.5">
+                          {events.length}
+                        </div>
+                      </div>
+
+                      {/* משימות פתוחות */}
+                      <div
+                        onClick={() => setActiveTab("tasks")}
+                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-amber-300 transition"
+                      >
+                        <div className="text-[10px] text-slate-400 font-bold">
+                          ✅ משימות
+                        </div>
+                        <div className="text-base font-extrabold text-amber-600 mt-0.5">
+                          {
+                            tasks.filter((t) => {
+                              const status = (t.status || "").toLowerCase();
+                              return (
+                                status !== "done" && status !== "completed"
+                              );
+                            }).length
+                          }
+                        </div>
+                      </div>
+
+                      {/* תחזוקה ונכסים */}
+                      <div
+                        onClick={() => setActiveTab("maintenance")}
+                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-rose-300 transition"
+                      >
+                        <div className="text-[10px] text-slate-400 font-bold">
+                          🛠️ תחזוקה
+                        </div>
+                        <div className="text-base font-extrabold text-rose-600 mt-0.5">
+                          {assets.length}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </header>
