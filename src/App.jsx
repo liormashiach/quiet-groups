@@ -1373,9 +1373,22 @@ export default function App() {
   }
 
   // --- Items & Checklist Management ---
-  function openCreateItemModal(overrideDate = null) {
+  function openCreateItemModal(overrideDateOrData = null) {
     setEditingItem(null);
-    setFormTitle("");
+
+    // זיהוי חכם: האם הועבר אובייקט נתונים מההוספה המהירה או מחרוזת תאריך
+    let initialTitle = "";
+    let initialCategory = "";
+    let overrideDate = null;
+
+    if (overrideDateOrData && typeof overrideDateOrData === "object") {
+      initialTitle = overrideDateOrData.title || "";
+      initialCategory = overrideDateOrData.category || "";
+    } else if (typeof overrideDateOrData === "string") {
+      overrideDate = overrideDateOrData;
+    }
+
+    setFormTitle(initialTitle);
     setFormDesc("");
     setFormExtra("");
     setFormEndDate("");
@@ -1397,23 +1410,59 @@ export default function App() {
         { id: Date.now(), item: "כיבוד / ציוד ראשוני", assignedTo: null },
       ]);
     } else if (activeTab === "announcements" || activeTab === "polls") {
-      setFormCategory("");
+      setFormCategory(initialCategory || "");
       setQuickExpiryDays(7);
       setFormChecklist([]);
     } else if (activeTab === "exchange" || activeTab === "recommendations") {
-      setFormCategory("");
+      setFormCategory(initialCategory || "");
       setQuickExpiryDays(30);
       setFormChecklist([]);
     } else if (activeTab === "collections") {
-      setFormCategory("50");
+      setFormCategory(initialCategory || "50");
       setFormExpiresAt("");
       setFormChecklist([]);
     } else {
-      setFormCategory("");
+      setFormCategory(initialCategory || "");
       setFormExpiresAt("");
       setFormChecklist([]);
     }
     setShowItemModal(true);
+  }
+
+  async function handleAddBatchExchangeItems(itemsArray) {
+    if (
+      !activeGroup?.id ||
+      !Array.isArray(itemsArray) ||
+      itemsArray.length === 0
+    )
+      return;
+
+    const defaultExpiry = new Date();
+    defaultExpiry.setDate(defaultExpiry.getDate() + 30);
+
+    const rowsToInsert = itemsArray.map((item) => ({
+      group_id: activeGroup.id,
+      title: item.title,
+      category: item.category || "כללי",
+      condition: "ערכת קניות",
+      owner_name: currentUser,
+      status: "AVAILABLE",
+      emoji: labels.exchangeEmoji,
+      expires_at: defaultExpiry.toISOString(),
+    }));
+
+    const { data, error } = await supabase
+      .from("exchange_items")
+      .insert(rowsToInsert)
+      .select();
+
+    if (!error && data) {
+      setExchangeItems((prev) => [...data, ...prev]);
+      alert(`נוספו בהצלחה ${data.length} פריטים לרשימת הקניות! 🛒`);
+    } else if (error) {
+      console.error("Batch insert error:", error);
+      alert("שגיאה בהוספת פריטי הערכה: " + error.message);
+    }
   }
 
   function openEditItemModal(item) {
@@ -2550,6 +2599,7 @@ export default function App() {
                   handleDeleteItem={handleDeleteItem}
                   toggleExchangeStatus={toggleExchangeStatus}
                   labels={labels}
+                  onAddBatchItems={handleAddBatchExchangeItems}
                 />
               )}
 
