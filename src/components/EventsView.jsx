@@ -96,6 +96,11 @@ export default function EventsView({
     return new Date(effectiveExpiry) < new Date();
   }
 
+  function getBaseName(fullName) {
+    if (!fullName) return "";
+    return fullName.split("(")[0].trim().split(" ")[0].trim().toLowerCase();
+  }
+
   const visibleEvents = showExpired
     ? events
     : events.filter((ev) => !isItemExpired(ev));
@@ -123,6 +128,8 @@ export default function EventsView({
         );
       })
     : visibleEvents;
+
+  const currentUserBase = getBaseName(currentUser);
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -291,7 +298,10 @@ export default function EventsView({
           const goingList = ev.rsvps?.going || [];
           const maybeList = ev.rsvps?.maybe || [];
           const declinedList = ev.rsvps?.declined || [];
-          const isGoing = goingList.includes(currentUser);
+
+          const isGoing = goingList.some(
+            (name) => getBaseName(name) === currentUserBase,
+          );
 
           const isMultiDay =
             ev.end_date && ev.event_date && ev.end_date > ev.event_date;
@@ -305,12 +315,14 @@ export default function EventsView({
             )
             .filter(Boolean);
 
-          const notYetResponded = allMemberNames.filter(
-            (name) =>
-              !goingList.includes(name) &&
-              !maybeList.includes(name) &&
-              !declinedList.includes(name),
+          const respondedBaseNames = new Set(
+            [...goingList, ...maybeList, ...declinedList].map(getBaseName),
           );
+
+          const notYetResponded = allMemberNames.filter((memberName) => {
+            const baseName = getBaseName(memberName);
+            return !respondedBaseNames.has(baseName);
+          });
 
           return (
             <div

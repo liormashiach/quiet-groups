@@ -526,7 +526,26 @@ export default function App() {
     await supabase.from("assets").delete().eq("id", id);
   }
 
-  // מודול 6: המרת תוצאות סקר לאירוע ביומן
+  async function handleMarkServicedToday(asset) {
+    if (!asset?.id) return;
+    const todayIso = new Date().toISOString().split("T")[0];
+
+    const { data, error } = await supabase
+      .from("assets")
+      .update({ last_service_date: todayIso })
+      .eq("id", asset.id)
+      .select()
+      .single();
+
+    if (!error && data) {
+      setAssets((prev) =>
+        prev.map((item) => (item.id === asset.id ? data : item)),
+      );
+    } else {
+      console.error("שגיאה בעדכון טיפול:", error?.message);
+      alert("לא ניתן היה לעדכן את תאריך הטיפול. בדוק הרשאות ב-Supabase.");
+    }
+  }
   // מודול 6: המרת תוצאות סקר לאירוע ביומן (לפי תאריך התפוגה של הסקר או ברירת מחדל)
   async function convertPollOptionToEvent(poll, winningOptionText) {
     if (!activeGroup) return;
@@ -1847,33 +1866,46 @@ export default function App() {
     }
   }
 
-  async function handleRsvp(event, statusKey) {
-    const currentRsvps = event.rsvps || { going: [], maybe: [], declined: [] };
-    const updatedRsvps = {
-      going: (currentRsvps.going || []).filter((u) => u !== currentUser),
-      maybe: (currentRsvps.maybe || []).filter((u) => u !== currentUser),
-      declined: (currentRsvps.declined || []).filter((u) => u !== currentUser),
-    };
-    updatedRsvps[statusKey].push(currentUser);
+  async function handleRsvp(ev, status) {
+    if (!currentUser || !ev?.id) return;
 
-    setEvents((prev) =>
-      prev.map((ev) =>
-        ev.id === event.id ? { ...ev, rsvps: updatedRsvps } : ev,
-      ),
+    const getBaseName = (fullName) =>
+      (fullName || "").split("(")[0].trim().split(" ")[0].trim().toLowerCase();
+
+    const myBase = getBaseName(currentUser);
+
+    // מסיר כל מופע קודם של המשתמש (גם עם כינוי/תגית ישנה) מכל הרשימות
+    const cleanGoing = (ev.rsvps?.going || []).filter(
+      (name) => getBaseName(name) !== myBase,
     );
-    await supabase
+    const cleanMaybe = (ev.rsvps?.maybe || []).filter(
+      (name) => getBaseName(name) !== myBase,
+    );
+    const cleanDeclined = (ev.rsvps?.declined || []).filter(
+      (name) => getBaseName(name) !== myBase,
+    );
+
+    // מוסיף מחדש רק אם הסטטוס הוא הגעה או אולי (אם ביטול - פשוט נשאר מוסר)
+    const updatedRsvps = {
+      going: status === "going" ? [...cleanGoing, currentUser] : cleanGoing,
+      maybe: status === "maybe" ? [...cleanMaybe, currentUser] : cleanMaybe,
+      declined:
+        status === "declined" ? [...cleanDeclined, currentUser] : cleanDeclined,
+    };
+
+    const { data, error } = await supabase
       .from("events")
       .update({ rsvps: updatedRsvps })
-      .eq("id", event.id);
+      .eq("id", ev.id)
+      .select()
+      .single();
 
-    if (statusKey === "going") {
-      await sendTargetedNotification(
-        event.organizer,
-        `${currentUser} אישר/ה הגעה ל"${event.title}"`,
+    if (!error && data) {
+      setEvents((prev) =>
+        prev.map((item) => (item.id === ev.id ? data : item)),
       );
     }
   }
-
   async function toggleChecklistItem(event, itemId) {
     let takenItemName = "";
     const updatedList = (event.checklist || []).map((c) => {
@@ -2348,13 +2380,22 @@ export default function App() {
                         </div>
                         <div className="text-base font-extrabold text-indigo-600 mt-0.5">
                           {
-                            exchangeItems.filter((i) => {
-                              const status = (i.status || "").toLowerCase();
-                              return (
-                                status !== "taken" &&
-                                status !== "claimed" &&
-                                !i.reserved_by
-                              );
+                            exchangeItems.filter((item) => {
+                              // בדיקה האם הפריט פג תוקף
+                              const isExpired =
+                                item?.expires_at &&
+                                new Date(item.expires_at) < new Date();
+                              if (isExpired) return false;
+
+                              const status = (item.status || "").toLowerCase();
+                              const isTaken =
+                                status === "taken" ||
+                                status === "claimed" ||
+                                status === "reserved" ||
+                                status === "bought" ||
+                                Boolean(item.reserved_by) ||
+                                Boolean(item.claimed_by);
+                              return !isTaken;
                             }).length
                           }
                         </div>
@@ -2624,6 +2665,7 @@ export default function App() {
                   openCreateAssetModal={openCreateAssetModal}
                   openEditAssetModal={openEditAssetModal}
                   handleDeleteAsset={handleDeleteAsset}
+                  onMarkServicedToday={handleMarkServicedToday}
                   formatHebrewDate={formatHebrewDate}
                 />
               )}

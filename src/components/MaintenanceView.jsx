@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Wrench,
   Plus,
@@ -7,6 +7,7 @@ import {
   CheckCircle,
   AlertTriangle,
   Clock,
+  Filter,
 } from "lucide-react";
 
 export default function MaintenanceView({
@@ -15,9 +16,11 @@ export default function MaintenanceView({
   openCreateAssetModal,
   openEditAssetModal,
   handleDeleteAsset,
-  onMarkServicedToday, // פונקציה חדשה לאיפוס תאריך הטיפול להיום
+  onMarkServicedToday,
   formatHebrewDate,
 }) {
+  const [statusFilter, setStatusFilter] = useState("all"); // all | urgent | ok
+
   function getServiceStatus(lastDateStr, intervalDays = 365) {
     if (!lastDateStr)
       return { status: "unknown", label: "לא הוגדר תאריך", daysLeft: null };
@@ -57,6 +60,21 @@ export default function MaintenanceView({
     };
   }
 
+  // סינון הנכסים לפי הבחירה
+  const filteredAssets = assets.filter((asset) => {
+    const serviceInfo = getServiceStatus(
+      asset.last_service_date,
+      asset.interval_days,
+    );
+    if (statusFilter === "urgent") {
+      return serviceInfo.status === "overdue" || serviceInfo.status === "soon";
+    }
+    if (statusFilter === "ok") {
+      return serviceInfo.status === "ok";
+    }
+    return true; // "all"
+  });
+
   return (
     <div className="space-y-3" dir="rtl">
       <div className="flex justify-between items-center">
@@ -73,22 +91,39 @@ export default function MaintenanceView({
         </button>
       </div>
 
-      {assets.length === 0 ? (
+      {/* סרגל סינון מהיר */}
+      <div className="flex gap-1.5 text-xs font-bold">
+        {[
+          { id: "all", label: `הכל (${assets.length})` },
+          { id: "urgent", label: "דורש טיפול / קרוב ⚠️" },
+          { id: "ok", label: "תקין לעכשיו ✅" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setStatusFilter(tab.id)}
+            className={`px-3 py-1 rounded-xl border transition ${
+              statusFilter === tab.id
+                ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {filteredAssets.length === 0 ? (
         <div className="text-center py-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
           <Wrench size={26} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
-            אין עדיין נכסים או מכשירים מוגדרים למעקב תחזוקה.
+            {statusFilter !== "all"
+              ? "אין נכסים העונים על תנאי הסינון."
+              : "אין עדיין נכסים או מכשירים מוגדרים למעקב תחזוקה."}
           </p>
-          <button
-            type="button"
-            onClick={() => openCreateAssetModal()}
-            className="text-xs text-indigo-600 font-bold hover:underline"
-          >
-            + הוסף נכס ראשון (כמו מזגן, נינג׳ה גריל, רכב)
-          </button>
         </div>
       ) : (
-        assets.map((asset) => {
+        filteredAssets.map((asset) => {
           const serviceInfo = getServiceStatus(
             asset.last_service_date,
             asset.interval_days,
@@ -182,7 +217,7 @@ export default function MaintenanceView({
                   <button
                     type="button"
                     onClick={() => onMarkServicedToday(asset)}
-                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition"
+                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition shadow-xs"
                   >
                     <CheckCircle size={12} /> בוצע היום
                   </button>

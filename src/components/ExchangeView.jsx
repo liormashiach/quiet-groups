@@ -10,6 +10,7 @@ import {
   Tag,
   Share2,
   Layers,
+  UserCheck,
 } from "lucide-react";
 
 export default function ExchangeView({
@@ -26,6 +27,7 @@ export default function ExchangeView({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all"); // all | available | taken
+  const [myFocusOnly, setMyFocusOnly] = useState(false); // מצב פוקוס אישי
 
   function isItemExpired(item) {
     if (!item?.expires_at) return false;
@@ -45,6 +47,19 @@ export default function ExchangeView({
 
     if (statusFilter === "available" && isTaken) return false;
     if (statusFilter === "taken" && !isTaken) return false;
+
+    // סינון פוקוס אישי (הפריטים שלי בלבד)
+    if (myFocusOnly) {
+      const isOwner =
+        item.owner_name &&
+        currentUser &&
+        item.owner_name.trim() === currentUser.trim();
+      const isReservedByMe =
+        item.reserved_by &&
+        currentUser &&
+        item.reserved_by.trim() === currentUser.trim();
+      if (!isOwner && !isReservedByMe) return false;
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -70,7 +85,7 @@ export default function ExchangeView({
 
   return (
     <div className="space-y-3" dir="rtl">
-      {/* שורת חיפוש וכפתור הוספה ייעודי */}
+      {/* שורת חיפוש, מתג פוקוס וכפתורים */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search
@@ -86,16 +101,34 @@ export default function ExchangeView({
           />
         </div>
 
-        {/* כפתור שיתוף כל הרשימה הפעילה בוואטסאפ (מסונן - ללא פריטים שנקנו) */}
+        {/* כפתור מתג פוקוס אישי ("הפריטים שלי") */}
+        <button
+          type="button"
+          onClick={() => setMyFocusOnly(!myFocusOnly)}
+          className={`text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold border transition shrink-0 ${
+            myFocusOnly
+              ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+          }`}
+          title="הצג רק פריטים שלי"
+        >
+          <UserCheck size={14} /> הפריטים שלי
+        </button>
+
+        {/* כפתור שיתוף כל הרשימה הפעילה בוואטסאפ */}
         <button
           type="button"
           onClick={() => {
             const activeItems = exchangeItems.filter((item) => {
+              const currentStatus = (item.status || "").toLowerCase();
               const isTaken =
-                item.status === "taken" ||
-                item.status === "claimed" ||
+                currentStatus === "taken" ||
+                currentStatus === "claimed" ||
+                currentStatus === "reserved" ||
+                currentStatus === "bought" ||
+                Boolean(item.reserved_by) ||
                 Boolean(item.claimed_by) ||
-                Boolean(item.reserved_by);
+                item.is_taken === true;
               return !isTaken;
             });
 
@@ -118,7 +151,7 @@ export default function ExchangeView({
             );
           }}
           className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
-          title="שתף את הפריטים שטרם נקנו בוואטסאפ"
+          title="שתף את כל הפריטים שטרם נקנו בוואטסאפ"
         >
           <Share2 size={14} /> שיתוף רשימה
         </button>
@@ -159,11 +192,11 @@ export default function ExchangeView({
         <div className="text-center py-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
           <Repeat size={26} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
-            {searchQuery
-              ? "לא נמצאו פריטים התואמים לחיפוש."
+            {searchQuery || myFocusOnly
+              ? "לא נמצאו פריטים התואמים לסינון האישי."
               : "אין כרגע פריטים בלוח קח-תן / קניות."}
           </p>
-          {!searchQuery && (
+          {!searchQuery && !myFocusOnly && (
             <button
               type="button"
               onClick={() => openCreateItemModal()}
@@ -176,16 +209,58 @@ export default function ExchangeView({
       ) : (
         Object.entries(groupedItems).map(([categoryName, itemsInCategory]) => (
           <div key={categoryName} className="space-y-2 pt-2">
-            {/* כותרת מחלקה */}
-            <div className="flex items-center gap-1.5 px-1 text-slate-700 font-bold text-xs">
-              <Layers size={13} className="text-indigo-600" />
-              <span>{categoryName}</span>
-              <span className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.2 rounded-full font-normal">
-                {itemsInCategory.length}
-              </span>
+            <div className="flex justify-between items-center px-1">
+              <div className="flex items-center gap-1.5 text-slate-700 font-bold text-xs">
+                <Layers size={13} className="text-indigo-600" />
+                <span>{categoryName}</span>
+                <span className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.2 rounded-full font-normal">
+                  {itemsInCategory.length}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const activeCategoryItems = itemsInCategory.filter((item) => {
+                    const currentStatus = (item.status || "").toLowerCase();
+                    const isTaken =
+                      currentStatus === "taken" ||
+                      currentStatus === "claimed" ||
+                      currentStatus === "reserved" ||
+                      currentStatus === "bought" ||
+                      Boolean(item.reserved_by) ||
+                      Boolean(item.claimed_by) ||
+                      item.is_taken === true;
+                    return !isTaken;
+                  });
+
+                  if (activeCategoryItems.length === 0) {
+                    alert(
+                      `אין כרגע פריטים פעילים במחלקה "${categoryName}" לשיתוף! 🎉`,
+                    );
+                    return;
+                  }
+
+                  const listText = activeCategoryItems
+                    .map(
+                      (item, idx) =>
+                        `${idx + 1}. ${item.title}${item.condition ? ` (${item.condition})` : ""}`,
+                    )
+                    .join("\n");
+
+                  const fullMessage = `🛒 *רשימת קניות - ${categoryName}*\n\n${listText}\n\n*צפה והתעדכן בקבוצות שקטות*`;
+                  window.open(
+                    `https://wa.me/?text=${encodeURIComponent(fullMessage)}`,
+                    "_blank",
+                  );
+                }}
+                className="text-[10px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-lg font-bold flex items-center gap-1 transition"
+                title={`שתף רק את מחלקת ${categoryName} בוואטסאפ`}
+              >
+                <Share2 size={11} /> שתף מחלקה
+              </button>
             </div>
 
-            {/* כרטיסיות הפריטים תחת מחלקה זו */}
             <div className="space-y-2">
               {itemsInCategory.map((item) => {
                 const currentStatus = (item.status || "").toLowerCase();
@@ -235,7 +310,6 @@ export default function ExchangeView({
                         )}
                       </div>
 
-                      {/* כפתורי עריכה ומחיקה לפריט */}
                       {allowEdit && (
                         <div className="flex items-center gap-1 text-slate-400 shrink-0">
                           <button
@@ -260,7 +334,6 @@ export default function ExchangeView({
                       )}
                     </div>
 
-                    {/* כותרת ותיאור */}
                     <div>
                       <h3
                         className={`font-bold text-base ${
@@ -278,7 +351,6 @@ export default function ExchangeView({
                       )}
                     </div>
 
-                    {/* כפתור הפעולה (קניתי / החזר לרשימה) */}
                     <div className="flex justify-between items-center pt-2 border-t border-slate-100">
                       <span className="text-[11px] text-slate-400">
                         פורסם ע״י {item.owner_name}
