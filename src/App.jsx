@@ -923,7 +923,7 @@ export default function App() {
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   }
 
-  async function toggleExchangeStatus(item) {
+  async function toggleExchangeStatus(item, price = null, store = null) {
     const currentStatus = (item.status || "").toLowerCase();
     const isTaken =
       currentStatus === "taken" ||
@@ -931,17 +931,24 @@ export default function App() {
       currentStatus === "reserved" ||
       Boolean(item.reserved_by);
 
-    // אם הפריט תפוס - נשחרר אותו, ואם הוא פנוי - נסמן אותו בשמך
-    const updatedFields = isTaken
-      ? { status: "AVAILABLE", reserved_by: null }
-      : { status: "RESERVED", reserved_by: currentUser };
+    const numericPrice =
+      price !== null && price !== "" && !Number.isNaN(Number(price))
+        ? Number(price)
+        : null;
 
-    // עדכון מקומי מהיר בממשק
+    const updatedFields = isTaken
+      ? { status: "AVAILABLE", reserved_by: null, price: null, store: null }
+      : {
+          status: "RESERVED",
+          reserved_by: currentUser,
+          price: numericPrice,
+          store: store || null,
+        };
+
     setExchangeItems((prev) =>
       prev.map((i) => (i.id === item.id ? { ...i, ...updatedFields } : i)),
     );
 
-    // עדכון מול מסד הנתונים Supabase
     const { error } = await supabase
       .from("exchange_items")
       .update(updatedFields)
@@ -2592,6 +2599,7 @@ export default function App() {
                   currentUser={currentUser}
                   canManage={canManage}
                   showExpired={showExpired}
+                  groupId={activeGroup?.id}
                   groupCode={activeGroup?.invite_code}
                   formatHebrewDate={formatHebrewDate}
                   openCreateItemModal={openCreateItemModal}

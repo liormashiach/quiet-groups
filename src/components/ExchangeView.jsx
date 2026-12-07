@@ -50,6 +50,7 @@ export default function ExchangeView({
   currentUser,
   canManage,
   showExpired,
+  groupId,
   formatHebrewDate,
   openCreateItemModal,
   openEditItemModal,
@@ -81,6 +82,59 @@ export default function ExchangeView({
     const saved = localStorage.getItem("family_app_prevented_duplicates");
     return saved ? parseInt(saved, 10) || 0 : 0;
   });
+
+  // סטייט לניהול מודל הסימון 'קניתי' עם מחיר וחנות
+  const [purchasingItem, setPurchasingItem] = useState(null);
+  const [purchasePrice, setPurchasePrice] = useState("");
+  const [purchaseStore, setPurchaseStore] = useState("אושר עד");
+
+  // רשימת חנויות דינמית שמתעדכנת אוטומטית
+  const [customStores, setCustomStores] = useState(() => {
+    try {
+      const saved = localStorage.getItem("family_app_custom_stores");
+      return saved
+        ? JSON.parse(saved)
+        : ["אושר עד", "ויקטורי", "AM-PM", "סופר שינקין", "שופרסל", "רמי לוי"];
+    } catch {
+      return ["אושר עד", "ויקטורי", "AM-PM", "סופר שינקין"];
+    }
+  });
+  const [newStoreInput, setNewStoreInput] = useState("");
+  const [showNewStoreField, setShowNewStoreField] = useState(false);
+
+  function handleOpenPurchaseModal(item) {
+    setPurchasingItem(item);
+    setPurchasePrice(item.price || "");
+    setPurchaseStore(item.store || customStores[0] || "אושר עד");
+    setShowNewStoreField(false);
+    setNewStoreInput("");
+  }
+
+  function handleConfirmPurchase(withDetails = true) {
+    if (!purchasingItem) return;
+
+    let finalStore = purchaseStore;
+    if (showNewStoreField && newStoreInput.trim()) {
+      finalStore = newStoreInput.trim();
+      if (!customStores.includes(finalStore)) {
+        const updatedStores = [...customStores, finalStore];
+        setCustomStores(updatedStores);
+        localStorage.setItem(
+          "family_app_custom_stores",
+          JSON.stringify(updatedStores),
+        );
+      }
+    }
+
+    if (typeof toggleExchangeStatus === "function") {
+      toggleExchangeStatus(
+        purchasingItem,
+        withDetails ? purchasePrice : null,
+        withDetails ? finalStore : null,
+      );
+    }
+    setPurchasingItem(null);
+  }
 
   function incrementPreventedCount() {
     const next = preventedCount + 1;
@@ -176,6 +230,26 @@ export default function ExchangeView({
     }
 
     return null;
+  }, [quickTitle, exchangeItems]);
+
+  const priceHistoryHint = useMemo(() => {
+    const normalized = quickTitle.trim().toLowerCase();
+    if (normalized.length < 2) return null;
+
+    const pricedMatches = exchangeItems.filter(
+      (it) =>
+        (it.title || "").trim().toLowerCase() === normalized &&
+        (it.price != null || it.store),
+    );
+    if (pricedMatches.length === 0) return null;
+
+    const latest = pricedMatches[0];
+    const cheapest = pricedMatches.reduce((best, cur) =>
+      cur.price != null && (best.price == null || cur.price < best.price)
+        ? cur
+        : best,
+    );
+    return { latest, cheapest };
   }, [quickTitle, exchangeItems]);
 
   function handleQuickTitleChange(newValue) {
@@ -378,6 +452,8 @@ export default function ExchangeView({
         isOpen={isRecipeModalOpen}
         onClose={() => setIsRecipeModalOpen(false)}
         onDeployBundle={onAddBatchItems}
+        groupId={groupId}
+        currentUser={currentUser}
       />
 
       {/* שורת חיפוש, מתג פוקוס וכפתורים */}
@@ -568,6 +644,14 @@ export default function ExchangeView({
                                 : "נקנה"}
                           </span>
                         )}
+                        {taken && (item.store || item.price != null) && (
+                          <span className="text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
+                            🏪 {item.store || "נרכש"}
+                            {item.price != null
+                              ? ` • ${Number(item.price).toFixed(2)} ₪`
+                              : ""}
+                          </span>
+                        )}
                         {item.expires_at && (
                           <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
                             <Clock size={10} /> עד{" "}
@@ -625,7 +709,13 @@ export default function ExchangeView({
                       {toggleExchangeStatus && (
                         <button
                           type="button"
-                          onClick={() => toggleExchangeStatus(item)}
+                          onClick={() => {
+                            if (taken) {
+                              toggleExchangeStatus(item);
+                            } else {
+                              handleOpenPurchaseModal(item);
+                            }
+                          }}
                           className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1 border transition ${
                             taken
                               ? "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
@@ -645,6 +735,124 @@ export default function ExchangeView({
             </div>
           </div>
         ))
+      )}
+
+      {/* --- מודל סימון רכישה מהיר (מחיר וחנות) --- */}
+      {purchasingItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl border border-slate-100"
+            dir="rtl"
+          >
+            <div className="flex justify-between items-center border-b pb-3">
+              <h3 className="font-bold text-base text-slate-800">
+                🛒 סימון רכישה: {purchasingItem.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPurchasingItem(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  איפה נקנה?
+                </label>
+                <select
+                  value={purchaseStore}
+                  onChange={(e) => {
+                    if (e.target.value === "__ADD_NEW__") {
+                      setShowNewStoreField(true);
+                    } else {
+                      setShowNewStoreField(false);
+                      setPurchaseStore(e.target.value);
+                    }
+                  }}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                >
+                  {customStores.map((storeName) => (
+                    <option key={storeName} value={storeName}>
+                      {storeName}
+                    </option>
+                  ))}
+                  <option value="__ADD_NEW__">
+                    ➕ הוסף סופר / חנות חדשה...
+                  </option>
+                </select>
+
+                {showNewStoreField && (
+                  <div className="flex gap-1.5 mt-2">
+                    <input
+                      type="text"
+                      placeholder="שם החנות החדשה..."
+                      value={newStoreInput}
+                      onChange={(e) => setNewStoreInput(e.target.value)}
+                      className="flex-1 border border-slate-300 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  מחיר (בש״ח - אופציונלי)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="למשל: 14.90"
+                  value={purchasePrice}
+                  onChange={(e) => setPurchasePrice(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => handleConfirmPurchase(false)}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-3 py-2 rounded-xl font-bold flex-1"
+              >
+                סמן כנקנה מהיר
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmPurchase(true)}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-4 py-2 rounded-xl font-bold flex-1 shadow-sm"
+              >
+                שמור וסמן קניתי ✅
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {priceHistoryHint && (
+        <div className="bg-white/90 border border-indigo-100 px-2.5 py-1.5 rounded-xl text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
+          <span>
+            💡 היסטוריית מחיר:{" "}
+            {priceHistoryHint.latest.price != null && (
+              <strong>
+                {Number(priceHistoryHint.latest.price).toFixed(2)} ₪
+              </strong>
+            )}{" "}
+            {priceHistoryHint.latest.store &&
+              `(${priceHistoryHint.latest.store})`}
+          </span>
+          {priceHistoryHint.cheapest?.price != null &&
+            priceHistoryHint.cheapest.id !== priceHistoryHint.latest.id && (
+              <span className="text-emerald-700 font-bold">
+                הכי זול אצלכם:{" "}
+                {Number(priceHistoryHint.cheapest.price).toFixed(2)} ₪ (
+                {priceHistoryHint.cheapest.store || "חנות לא צוינה"})
+              </span>
+            )}
+        </div>
       )}
     </div>
   );

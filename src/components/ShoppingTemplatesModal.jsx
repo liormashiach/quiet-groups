@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { supabase } from "../supabaseClient";
 import {
   ChefHat,
   Plus,
@@ -8,6 +9,7 @@ import {
   Edit2,
   Check,
   PackagePlus,
+  Loader2,
 } from "lucide-react";
 
 const CATEGORIES = [
@@ -22,7 +24,6 @@ const CATEGORIES = [
 
 const DEFAULT_TEMPLATES = [
   {
-    id: "preset-shabbat",
     title: "🛒 קניות שבת בסיסיות",
     items: [
       { title: "חלב 3%", category: "מוצרי חלב וביצים" },
@@ -34,7 +35,6 @@ const DEFAULT_TEMPLATES = [
     ],
   },
   {
-    id: "preset-camping",
     title: "⛺ ציוד ואוכל לקמפינג",
     items: [
       { title: "פחמים ומדליק פחמים", category: "ציוד ואירועים" },
@@ -49,15 +49,11 @@ export default function ShoppingTemplatesModal({
   isOpen,
   onClose,
   onDeployBundle,
+  groupId,
+  currentUser,
 }) {
-  const [templates, setTemplates] = useState(() => {
-    try {
-      const saved = localStorage.getItem("family_app_bom_templates");
-      return saved ? JSON.parse(saved) : DEFAULT_TEMPLATES;
-    } catch {
-      return DEFAULT_TEMPLATES;
-    }
-  });
+  const [templates, setTemplates] = useState([]);
+  const [loading, setLoading] = useState(false);
 
   const [mode, setMode] = useState("list"); // 'list' | 'editor'
   const [editingId, setEditingId] = useState(null);
@@ -66,14 +62,50 @@ export default function ShoppingTemplatesModal({
 
   const [newItemTitle, setNewItemTitle] = useState("");
   const [newItemCategory, setNewItemCategory] = useState("כללי");
+  const [isSaving, setIsSaving] = useState(false);
   const [isDeploying, setIsDeploying] = useState(false);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen && groupId) {
+      // וידוא קיומו של משתמש מחובר לפני ביצוע השאילתא
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session) {
+          fetchTemplates();
+        }
+      });
+    }
+  }, [isOpen, groupId]);
 
-  function persistTemplates(updated) {
-    setTemplates(updated);
-    localStorage.setItem("family_app_bom_templates", JSON.stringify(updated));
+  async function fetchTemplates() {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("shopping_templates")
+      .select("*")
+      .eq("group_id", groupId)
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      if (data.length === 0) {
+        // Seed starter bundles into Supabase on first open
+        const seedRows = DEFAULT_TEMPLATES.map((tpl) => ({
+          group_id: groupId,
+          title: tpl.title,
+          items: tpl.items,
+          created_by: currentUser || "מערכת",
+        }));
+        const { data: seeded } = await supabase
+          .from("shopping_templates")
+          .insert(seedRows)
+          .select();
+        setTemplates(seeded || []);
+      } else {
+        setTemplates(data);
+      }
+    }
+    setLoading(false);
   }
+
+  if (!isOpen) return null;
 
   function startCreateNew() {
     setEditingId(null);
@@ -87,7 +119,7 @@ export default function ShoppingTemplatesModal({
   function startEditTemplate(tpl) {
     setEditingId(tpl.id);
     setBundleTitle(tpl.title);
-    setBundleItems([...tpl.items]);
+    setBundleItems(Array.isArray(tpl.items) ? [...tpl.items] : []);
     setNewItemTitle("");
     setNewItemCategory("כללי");
     setMode("editor");
@@ -107,29 +139,53 @@ export default function ShoppingTemplatesModal({
     setBundleItems((prev) => prev.filter((_, i) => i !== idx));
   }
 
-  function handleSaveTemplate() {
-    if (!bundleTitle.trim() || bundleItems.length === 0) return;
+  async function handleSaveTemplate() {
+    if (!bundleTitle.trim() || bundleItems.length === 0 || !groupId) return;
+    setIsSaving(true);
 
-    if (editingId) {
-      const updated = templates.map((t) =>
-        t.id === editingId
-          ? { ...t, title: bundleTitle.trim(), items: bundleItems }
-          : t,
-      );
-      persistTemplates(updated);
-    } else {
-      const newTpl = {
-        id: `tpl-${Date.now()}`,
-        title: bundleTitle.trim(),
-        items: bundleItems,
-      };
-      persistTemplates([newTpl, ...templates]);
+    try {
+      if (editingId) {
+        const { data, error } = await supabase
+          .from("shopping_templates")
+          .update({
+            title: bundleTitle.trim(),
+            items: bundleItems,
+          })
+          .eq("id", editingId)
+          .select()
+          .single();
+
+        if (!error && data) {
+          setTemplates((prev) =>
+            prev.map((t) => (t.id === editingId ? data : t)),
+          );
+        }
+      } else {
+        const { data, error } = await supabase
+          .from("shopping_templates")
+          .insert({
+            group_id: groupId,
+            title: bundleTitle.trim(),
+            items: bundleItems,
+            created_by: currentUser || "",
+          })
+          .select()
+          .single();
+
+        if (!error && data) {
+          setTemplates((prev) => [data, ...prev]);
+        }
+      }
+      setMode("list");
+    } finally {
+      setIsSaving(false);
     }
-    setMode("list");
   }
 
-  function handleDeleteTemplate(id) {
-    persistTemplates(templates.filter((t) => t.id !== id));
+  async function handleDeleteTemplate(id) {
+    if (!window.confirm("למחוק ערכה זו מהענן לכל בני הבית?")) return;
+    setTemplates((prev) => prev.filter((t) => t.id !== id));
+    await supabase.from("shopping_templates").delete().eq("id", id);
   }
 
   async function handleDeploy(tpl) {
@@ -154,7 +210,7 @@ export default function ShoppingTemplatesModal({
             <ChefHat size={20} className="text-amber-600" />
             <h3 className="font-bold text-base text-slate-800">
               {mode === "list"
-                ? "ערכות קנייה ומתכונים (BOM)"
+                ? "ערכות קנייה ומתכונים משותפים (BOM)"
                 : editingId
                   ? "עריכת ערכת קנייה"
                   : "בניית ערכת קנייה חדשה"}
@@ -173,7 +229,7 @@ export default function ShoppingTemplatesModal({
           <>
             <div className="flex justify-between items-center gap-2 shrink-0">
               <p className="text-xs text-slate-500">
-                בחר ערכה לשיגור מיידי לרשימת הקניות, או צור ערכה משפחתית חדשה:
+                כל ערכה שתיצור או תעדכן מסתנכרנת אוטומטית בין כל בני הבית:
               </p>
               <button
                 type="button"
@@ -184,56 +240,63 @@ export default function ShoppingTemplatesModal({
               </button>
             </div>
 
-            <div className="space-y-2.5 overflow-y-auto flex-1 pr-0.5">
-              {templates.map((tpl) => (
-                <div
-                  key={tpl.id}
-                  className="bg-slate-50 hover:bg-indigo-50/40 border border-slate-200 p-3.5 rounded-xl flex justify-between items-center gap-3 transition"
-                >
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-bold text-sm text-slate-800 truncate">
-                        {tpl.title}
-                      </h4>
-                      <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded-full font-bold shrink-0">
-                        {tpl.items.length} פריטים
-                      </span>
+            {loading ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
+                <Loader2 size={16} className="animate-spin" /> טוען ערכות
+                מהענן...
+              </div>
+            ) : (
+              <div className="space-y-2.5 overflow-y-auto flex-1 pr-0.5">
+                {templates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="bg-slate-50 hover:bg-indigo-50/40 border border-slate-200 p-3.5 rounded-xl flex justify-between items-center gap-3 transition"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-bold text-sm text-slate-800 truncate">
+                          {tpl.title}
+                        </h4>
+                        <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded-full font-bold shrink-0">
+                          {tpl.items?.length || 0} פריטים
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 line-clamp-2">
+                        {(tpl.items || []).map((i) => i.title).join(" • ")}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-500 line-clamp-2">
-                      {tpl.items.map((i) => i.title).join(" • ")}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => startEditTemplate(tpl)}
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 bg-white border border-slate-200 rounded-lg transition"
-                      title="ערוך ערכה"
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTemplate(tpl.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 bg-white border border-slate-200 rounded-lg transition"
-                      title="מחק ערכה"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isDeploying}
-                      onClick={() => handleDeploy(tpl)}
-                      className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition"
-                    >
-                      <ShoppingCart size={13} />
-                      {isDeploying ? "מוסיף..." : "הוסף לרשימה"}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEditTemplate(tpl)}
+                        className="p-1.5 text-slate-400 hover:text-indigo-600 bg-white border border-slate-200 rounded-lg transition"
+                        title="ערוך ערכה"
+                      >
+                        <Edit2 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(tpl.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 bg-white border border-slate-200 rounded-lg transition"
+                        title="מחק ערכה"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeploying}
+                        onClick={() => handleDeploy(tpl)}
+                        className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition"
+                      >
+                        <ShoppingCart size={13} />
+                        {isDeploying ? "מוסיף..." : "הוסף לרשימה"}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </>
         )}
 
@@ -245,7 +308,7 @@ export default function ShoppingTemplatesModal({
               </label>
               <input
                 type="text"
-                placeholder="למשל: יום הולדת לארי, קמפינג, סופ״ש..."
+                placeholder="למשל: יום הולדת, קמפינג, עוגת שוקולד..."
                 value={bundleTitle}
                 onChange={(e) => setBundleTitle(e.target.value)}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-indigo-500"
@@ -323,11 +386,16 @@ export default function ShoppingTemplatesModal({
               </button>
               <button
                 type="button"
-                disabled={!bundleTitle.trim() || bundleItems.length === 0}
+                disabled={
+                  isSaving || !bundleTitle.trim() || bundleItems.length === 0
+                }
                 onClick={handleSaveTemplate}
                 className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs px-4 py-2 rounded-xl font-bold flex items-center gap-1"
               >
-                <Check size={14} /> שמור ערכה ({bundleItems.length} פריטים)
+                <Check size={14} />
+                {isSaving
+                  ? "שומר בענן..."
+                  : `שמור ערכה (${bundleItems.length} פריטים)`}
               </button>
             </div>
           </div>
