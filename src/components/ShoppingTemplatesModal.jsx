@@ -192,13 +192,16 @@ export default function ShoppingTemplatesModal({
     if (!tpl.items || tpl.items.length === 0) return;
     setIsDeploying(true);
     try {
-      await onDeployBundle(tpl.items);
+      const taggedItems = tpl.items.map((it) => ({
+        ...it,
+        recipeTitle: tpl.title,
+      }));
+      await onDeployBundle(taggedItems, tpl.title);
       onClose();
     } finally {
       setIsDeploying(false);
     }
   }
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div

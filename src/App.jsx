@@ -1500,7 +1500,7 @@ export default function App() {
       group_id: activeGroup.id,
       title: item.title,
       category: item.category || "כללי",
-      condition: "ערכת קניות",
+      condition: item.recipeTitle ? `מתכון: ${item.recipeTitle}` : "ערכת קניות",
       owner_name: currentUser,
       status: "AVAILABLE",
       emoji: labels.exchangeEmoji,
@@ -2011,6 +2011,7 @@ export default function App() {
       );
     }
   }
+
   async function toggleChecklistItem(event, itemId) {
     let takenItemName = "";
     const updatedList = (event.checklist || []).map((c) => {
@@ -3441,11 +3442,16 @@ export default function App() {
                 <>
                   <input
                     type="text"
+                    list={
+                      activeTab === "exchange"
+                        ? "exchange-category-suggestions"
+                        : undefined
+                    }
                     placeholder={
                       activeTab === "announcements"
                         ? labels.announcementsRolePlaceholder
                         : activeTab === "exchange"
-                          ? labels.exchangeCatPlaceholder
+                          ? "מחלקה (חלב וביצים, פירות וירקות, מזווה... או הזנה חופשית)"
                           : activeTab === "contacts"
                             ? labels.contactsRolePlaceholder
                             : "קטגוריה"
@@ -3453,7 +3459,27 @@ export default function App() {
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full border p-2.5 rounded-xl text-sm"
+                    autoComplete="off"
                   />
+                  {activeTab === "exchange" && (
+                    <datalist id="exchange-category-suggestions">
+                      {Array.from(
+                        new Set([
+                          "כללי",
+                          "חלב וביצים",
+                          "פירות וירקות",
+                          "מזווה",
+                          "בשר ודגים",
+                          "ניקיון ופארם",
+                          ...exchangeItems
+                            .map((it) => it.category?.trim())
+                            .filter(Boolean),
+                        ]),
+                      ).map((cat) => (
+                        <option key={cat} value={cat} />
+                      ))}
+                    </datalist>
+                  )}
                   {(activeTab === "recommendations" ||
                     activeTab === "contacts") && (
                     <input

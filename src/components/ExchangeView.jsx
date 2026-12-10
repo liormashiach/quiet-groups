@@ -413,11 +413,11 @@ export default function ExchangeView({
             </button>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-start">
             <button
               type="button"
               onClick={() => setIsRecipeModalOpen(true)}
-              className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shadow-sm transition"
+              className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition"
               title="פתח ערכות קנייה ומתכונים"
             >
               <ChefHat size={14} /> מתכונים 🍳
@@ -744,7 +744,13 @@ export default function ExchangeView({
                       <div className="flex justify-between items-start gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {item.condition && (
-                            <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium">
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
+                                item.condition.startsWith("מתכון:")
+                                  ? "bg-amber-100 text-amber-900 border border-amber-200"
+                                  : "bg-slate-100 text-slate-600 font-medium"
+                              }`}
+                            >
                               {item.condition}
                             </span>
                           )}
