@@ -15,35 +15,12 @@ import {
   ShieldCheck,
   X,
   ChefHat,
+  List,
+  LayoutGrid,
 } from "lucide-react";
 import ShoppingTemplatesModal from "./ShoppingTemplatesModal";
 
 const COOLDOWN_DAYS = 7;
-
-const DEFAULT_BUNDLES = [
-  {
-    id: "shabbat",
-    title: "🛒 קניות שבת בסיסיות",
-    items: [
-      { title: "חלב 3%", category: "מוצרי חלב וביצים" },
-      { title: "ביצים L", category: "מוצרי חלב וביצים" },
-      { title: "לחם פרוס", category: "כללי" },
-      { title: "גבינה לבנה", category: "מוצרי חלב וביצים" },
-      { title: "עגבניות", category: "פירות וירקות" },
-      { title: "מלפפונים", category: "פירות וירקות" },
-    ],
-  },
-  {
-    id: "bolognese",
-    title: "🍝 פסטה בולונז",
-    items: [
-      { title: "פסטה ספגטי", category: "מזווה ושימורים" },
-      { title: "רוטב עגבניות / עגבניות מרוסקות", category: "מזווה ושימורים" },
-      { title: "בשר טחון", category: "בשר ודגים" },
-      { title: "בצל", category: "פירות וירקות" },
-    ],
-  },
-];
 
 export default function ExchangeView({
   exchangeItems = [],
@@ -64,14 +41,24 @@ export default function ExchangeView({
   const [statusFilter, setStatusFilter] = useState("all");
   const [myFocusOnly, setMyFocusOnly] = useState(false);
 
-  const [bundles, setBundles] = useState(() => {
+  // תצוגת כרטיסים כברירת מחדל; מתג לרשימה פשוטה נשמר מקומית לכל מכשיר
+  const [simpleListView, setSimpleListView] = useState(() => {
     try {
-      const saved = localStorage.getItem("family_app_bom_templates");
-      return saved ? JSON.parse(saved) : DEFAULT_BUNDLES;
+      return localStorage.getItem("family_app_simple_list_view") === "true";
     } catch {
-      return DEFAULT_BUNDLES;
+      return false;
     }
   });
+
+  function toggleSimpleListView() {
+    setSimpleListView((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("family_app_simple_list_view", String(next));
+      } catch {}
+      return next;
+    });
+  }
 
   const [isRecipeModalOpen, setIsRecipeModalOpen] = useState(false);
 
@@ -83,7 +70,7 @@ export default function ExchangeView({
     return saved ? parseInt(saved, 10) || 0 : 0;
   });
 
-  // סטייט לניהול מודל הסימון 'קניתי' עם מחיר וחנות
+  // סטייט לניהול מודל הסימון 'סמן שקניתי' עם מחיר וחנות
   const [purchasingItem, setPurchasingItem] = useState(null);
   const [purchasePrice, setPurchasePrice] = useState("");
   const [purchaseStore, setPurchaseStore] = useState("אושר עד");
@@ -329,6 +316,36 @@ export default function ExchangeView({
     return acc;
   }, {});
 
+  function renderActionButton(item, taken) {
+    if (!toggleExchangeStatus) return null;
+    const actionLabel =
+      labels?.exchangeActionBtn && labels.exchangeActionBtn !== "קניתי ✅"
+        ? labels.exchangeActionBtn
+        : "סמן שקניתי";
+    const undoLabel = labels?.exchangeUndoBtn || "החזר לרשימה";
+
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (taken) {
+            toggleExchangeStatus(item);
+          } else {
+            handleOpenPurchaseModal(item);
+          }
+        }}
+        className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1 border transition shrink-0 ${
+          taken
+            ? "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
+            : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+        }`}
+      >
+        <CheckCircle2 size={13} />
+        {taken ? undoLabel : actionLabel}
+      </button>
+    );
+  }
+
   return (
     <div className="space-y-3" dir="rtl">
       {preventedCount > 0 && (
@@ -342,66 +359,70 @@ export default function ExchangeView({
       )}
 
       {/* שורת הוספה מהירה + כפתור מתכונים */}
-      <div className="bg-indigo-50/70 p-3 rounded-2xl border border-indigo-200 space-y-2 shadow-xs">
-        <form onSubmit={handleQuickSubmit} className="flex gap-2 items-center">
-          <div className="relative flex-1">
-            <Sparkles
-              size={14}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500"
-            />
-            <input
-              type="text"
-              list="exchange-history-suggestions"
-              placeholder="הוספה מהירה מההיסטוריה (למשל חלב, טחינה...)"
-              value={quickTitle}
-              onChange={(e) => handleQuickTitleChange(e.target.value)}
-              className="w-full bg-white border border-indigo-200 rounded-xl pr-9 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500 font-medium text-slate-800"
-            />
-            <datalist id="exchange-history-suggestions">
-              {suggestionTitles.map((itemTitle) => (
-                <option
-                  key={itemTitle}
-                  value={itemTitle}
-                  label={historicalCatalog.get(itemTitle)}
-                />
-              ))}
-            </datalist>
+      <div className="bg-indigo-50/70 p-3 rounded-2xl border border-indigo-200 space-y-2 shadow-xs max-w-full overflow-hidden">
+        <form onSubmit={handleQuickSubmit} className="space-y-2">
+          <div className="flex gap-2 items-center min-w-0">
+            <div className="relative flex-1 min-w-0">
+              <Sparkles
+                size={14}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500"
+              />
+              <input
+                type="text"
+                list="exchange-history-suggestions"
+                placeholder="הוספה מהירה (למשל חלב, טחינה...)"
+                value={quickTitle}
+                onChange={(e) => handleQuickTitleChange(e.target.value)}
+                className="w-full bg-white border border-indigo-200 rounded-xl pr-9 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500 font-medium text-slate-800"
+              />
+              <datalist id="exchange-history-suggestions">
+                {suggestionTitles.map((itemTitle) => (
+                  <option
+                    key={itemTitle}
+                    value={itemTitle}
+                    label={historicalCatalog.get(itemTitle)}
+                  />
+                ))}
+              </datalist>
+            </div>
+
+            <select
+              value={quickCategory}
+              onChange={(e) => setQuickCategory(e.target.value)}
+              className="bg-white border border-indigo-200 rounded-xl px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 max-w-26.25 shrink-0"
+              title="בחר מחלקה"
+            >
+              <option value="כללי">כללי</option>
+              <option value="מוצרי חלב וביצים">חלב וביצים</option>
+              <option value="פירות וירקות">פירות וירקות</option>
+              <option value="מזווה ושימורים">מזווה</option>
+              <option value="בשר ודגים">בשר ודגים</option>
+              <option value="ניקיון ופארם">ניקיון ופארם</option>
+            </select>
+
+            <button
+              type="submit"
+              disabled={duplicateGuard?.type === "active_duplicate"}
+              className={`text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shadow-sm transition shrink-0 ${
+                duplicateGuard?.type === "active_duplicate"
+                  ? "bg-slate-300 text-slate-500 cursor-not-allowed"
+                  : "bg-indigo-600 hover:bg-indigo-700 text-white"
+              }`}
+            >
+              <Plus size={14} /> הוסף
+            </button>
           </div>
 
-          <select
-            value={quickCategory}
-            onChange={(e) => setQuickCategory(e.target.value)}
-            className="bg-white border border-indigo-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 shrink-0"
-            title="בחר מחלקה"
-          >
-            <option value="כללי">כללי</option>
-            <option value="מוצרי חלב וביצים">מוצרי חלב וביצים</option>
-            <option value="פירות וירקות">פירות וירקות</option>
-            <option value="מזווה ושימורים">מזווה ושימורים</option>
-            <option value="בשר ודגים">בשר ודגים</option>
-            <option value="ניקיון ופארם">ניקיון ופארם</option>
-          </select>
-
-          <button
-            type="submit"
-            disabled={duplicateGuard?.type === "active_duplicate"}
-            className={`text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shadow-sm transition shrink-0 ${
-              duplicateGuard?.type === "active_duplicate"
-                ? "bg-slate-300 text-slate-500 cursor-not-allowed"
-                : "bg-indigo-600 hover:bg-indigo-700 text-white"
-            }`}
-          >
-            <Plus size={14} /> הוסף
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsRecipeModalOpen(true)}
-            className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shadow-sm transition shrink-0"
-            title="פתח ערכות קנייה ומתכונים"
-          >
-            <ChefHat size={14} /> מתכונים 🍳
-          </button>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsRecipeModalOpen(true)}
+              className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shadow-sm transition"
+              title="פתח ערכות קנייה ומתכונים"
+            >
+              <ChefHat size={14} /> מתכונים 🍳
+            </button>
+          </div>
         </form>
 
         {duplicateGuard && (
@@ -445,6 +466,29 @@ export default function ExchangeView({
             </div>
           </div>
         )}
+
+        {priceHistoryHint && (
+          <div className="bg-white/90 border border-indigo-100 px-2.5 py-1.5 rounded-xl text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
+            <span>
+              💡 היסטוריית מחיר:{" "}
+              {priceHistoryHint.latest.price != null && (
+                <strong>
+                  {Number(priceHistoryHint.latest.price).toFixed(2)} ₪
+                </strong>
+              )}{" "}
+              {priceHistoryHint.latest.store &&
+                `(${priceHistoryHint.latest.store})`}
+            </span>
+            {priceHistoryHint.cheapest?.price != null &&
+              priceHistoryHint.cheapest.id !== priceHistoryHint.latest.id && (
+                <span className="text-emerald-700 font-bold">
+                  הכי זול אצלכם:{" "}
+                  {Number(priceHistoryHint.cheapest.price).toFixed(2)} ₪ (
+                  {priceHistoryHint.cheapest.store || "חנות לא צוינה"})
+                </span>
+              )}
+          </div>
+        )}
       </div>
 
       {/* מודול ערכות קנייה ומתכונים דינמי (BOM) */}
@@ -457,8 +501,8 @@ export default function ExchangeView({
       />
 
       {/* שורת חיפוש, מתג פוקוס וכפתורים */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="relative flex-1 min-w-35">
           <Search
             size={14}
             className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -471,6 +515,27 @@ export default function ExchangeView({
             className="w-full bg-white border border-slate-200 rounded-xl pr-8 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-400"
           />
         </div>
+
+        <button
+          type="button"
+          onClick={toggleSimpleListView}
+          className={`text-xs px-2.5 py-1.5 rounded-xl flex items-center gap-1 font-bold border transition shrink-0 ${
+            simpleListView
+              ? "bg-amber-50 text-amber-800 border-amber-300"
+              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+          }`}
+          title="החלף בין תצוגת כרטיסים לרשימה פשוטה"
+        >
+          {simpleListView ? (
+            <>
+              <LayoutGrid size={13} /> כרטיסים
+            </>
+          ) : (
+            <>
+              <List size={13} /> רשימה פשוטה
+            </>
+          )}
+        </button>
 
         <button
           type="button"
@@ -610,129 +675,158 @@ export default function ExchangeView({
               </button>
             </div>
 
-            <div className="space-y-2">
-              {itemsInCategory.map((item) => {
-                const taken = isItemTaken(item);
-                const allowEdit =
-                  typeof canManage === "function"
-                    ? canManage(item.owner_name)
-                    : true;
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`bg-white p-4 rounded-2xl shadow-sm border space-y-2.5 transition ${
-                      taken
-                        ? "border-slate-200 bg-slate-50/60"
-                        : "border-slate-200"
-                    }`}
-                  >
-                    <div className="flex justify-between items-start gap-2">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {item.condition && (
-                          <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium">
-                            {item.condition}
+            {simpleListView ? (
+              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
+                {itemsInCategory.map((item) => {
+                  const taken = isItemTaken(item);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+                        taken ? "bg-slate-50/70" : ""
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`text-sm font-bold ${
+                              taken
+                                ? "line-through text-slate-400"
+                                : "text-slate-800"
+                            }`}
+                          >
+                            {item.title}
                           </span>
-                        )}
-                        {taken && (
-                          <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
-                            ✓{" "}
-                            {item.reserved_by
-                              ? `נקנה ע״י ${item.reserved_by}`
-                              : item.claimed_by
-                                ? `נמסר ל-${item.claimed_by}`
-                                : "נקנה"}
-                          </span>
-                        )}
-                        {taken && (item.store || item.price != null) && (
-                          <span className="text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
-                            🏪 {item.store || "נרכש"}
-                            {item.price != null
-                              ? ` • ${Number(item.price).toFixed(2)} ₪`
-                              : ""}
-                          </span>
-                        )}
-                        {item.expires_at && (
-                          <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                            <Clock size={10} /> עד{" "}
-                            {formatHebrewDate(item.expires_at.split("T")[0])}
-                          </span>
+                          {item.condition && (
+                            <span className="text-[11px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                              {item.condition}
+                            </span>
+                          )}
+                          {taken && (item.store || item.price != null) && (
+                            <span className="text-[10px] bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded-full font-bold">
+                              🏪 {item.store || "נרכש"}
+                              {item.price != null
+                                ? ` • ${Number(item.price).toFixed(2)} ₪`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
+                        {item.description && (
+                          <p className="text-xs text-slate-500 truncate mt-0.5">
+                            {item.description}
+                          </p>
                         )}
                       </div>
 
-                      {allowEdit && (
-                        <div className="flex items-center gap-1 text-slate-400 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditItemModal(item)}
-                            className="p-1 hover:text-indigo-600 transition"
-                            title="ערוך פריט"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDeleteItem("exchange_items", item.id)
-                            }
-                            className="p-1 hover:text-rose-600 transition"
-                            title="מחק פריט"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                      {renderActionButton(item, taken)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {itemsInCategory.map((item) => {
+                  const taken = isItemTaken(item);
+                  const allowEdit =
+                    typeof canManage === "function"
+                      ? canManage(item.owner_name)
+                      : true;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`bg-white p-4 rounded-2xl shadow-sm border space-y-2.5 transition ${
+                        taken
+                          ? "border-slate-200 bg-slate-50/60"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      <div className="flex justify-between items-start gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {item.condition && (
+                            <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium">
+                              {item.condition}
+                            </span>
+                          )}
+                          {taken && (
+                            <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                              ✓{" "}
+                              {item.reserved_by
+                                ? `נקנה ע״י ${item.reserved_by}`
+                                : item.claimed_by
+                                  ? `נמסר ל-${item.claimed_by}`
+                                  : "נקנה"}
+                            </span>
+                          )}
+                          {taken && (item.store || item.price != null) && (
+                            <span className="text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
+                              🏪 {item.store || "נרכש"}
+                              {item.price != null
+                                ? ` • ${Number(item.price).toFixed(2)} ₪`
+                                : ""}
+                            </span>
+                          )}
+                          {item.expires_at && (
+                            <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <Clock size={10} /> עד{" "}
+                              {formatHebrewDate(item.expires_at.split("T")[0])}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </div>
 
-                    <div>
-                      <h3
-                        className={`font-bold text-base ${
-                          taken
-                            ? "line-through text-slate-400"
-                            : "text-slate-800"
-                        }`}
-                      >
-                        {item.title}
-                      </h3>
-                      {item.description && (
-                        <p className="text-sm text-slate-600 mt-0.5 whitespace-pre-line">
-                          {item.description}
-                        </p>
-                      )}
-                    </div>
+                        {allowEdit && (
+                          <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditItemModal(item)}
+                              className="p-1 hover:text-indigo-600 transition"
+                              title="ערוך פריט"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDeleteItem("exchange_items", item.id)
+                              }
+                              className="p-1 hover:text-rose-600 transition"
+                              title="מחק פריט"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
 
-                    <div className="flex justify-between items-center pt-2 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-400">
-                        פורסם ע״י {item.owner_name}
-                      </span>
-
-                      {toggleExchangeStatus && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (taken) {
-                              toggleExchangeStatus(item);
-                            } else {
-                              handleOpenPurchaseModal(item);
-                            }
-                          }}
-                          className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1 border transition ${
+                      <div>
+                        <h3
+                          className={`font-bold text-base ${
                             taken
-                              ? "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
-                              : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                              ? "line-through text-slate-400"
+                              : "text-slate-800"
                           }`}
                         >
-                          <CheckCircle2 size={13} />
-                          {taken
-                            ? labels?.exchangeUndoBtn || "החזר לרשימה"
-                            : labels?.exchangeActionBtn || "קניתי ✅"}
-                        </button>
-                      )}
+                          {item.title}
+                        </h3>
+                        {item.description && (
+                          <p className="text-sm text-slate-600 mt-0.5 whitespace-pre-line">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex justify-between items-center pt-2 border-t border-slate-100">
+                        <span className="text-[11px] text-slate-400">
+                          פורסם ע״י {item.owner_name}
+                        </span>
+
+                        {renderActionButton(item, taken)}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ))
       )}
@@ -825,33 +919,10 @@ export default function ExchangeView({
                 onClick={() => handleConfirmPurchase(true)}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-4 py-2 rounded-xl font-bold flex-1 shadow-sm"
               >
-                שמור וסמן קניתי ✅
+                שמור וסמן שקניתי ✅
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {priceHistoryHint && (
-        <div className="bg-white/90 border border-indigo-100 px-2.5 py-1.5 rounded-xl text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
-          <span>
-            💡 היסטוריית מחיר:{" "}
-            {priceHistoryHint.latest.price != null && (
-              <strong>
-                {Number(priceHistoryHint.latest.price).toFixed(2)} ₪
-              </strong>
-            )}{" "}
-            {priceHistoryHint.latest.store &&
-              `(${priceHistoryHint.latest.store})`}
-          </span>
-          {priceHistoryHint.cheapest?.price != null &&
-            priceHistoryHint.cheapest.id !== priceHistoryHint.latest.id && (
-              <span className="text-emerald-700 font-bold">
-                הכי זול אצלכם:{" "}
-                {Number(priceHistoryHint.cheapest.price).toFixed(2)} ₪ (
-                {priceHistoryHint.cheapest.store || "חנות לא צוינה"})
-              </span>
-            )}
         </div>
       )}
     </div>

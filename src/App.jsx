@@ -959,6 +959,55 @@ export default function App() {
     }
   }
 
+  async function handleToggleReaction(table, item, emoji) {
+    if (!currentUser || !item?.id) return;
+
+    const currentReactions =
+      item.reactions && typeof item.reactions === "object"
+        ? item.reactions
+        : {};
+    const usersForEmoji = Array.isArray(currentReactions[emoji])
+      ? currentReactions[emoji]
+      : [];
+
+    const alreadyReacted = usersForEmoji.includes(currentUser);
+    const nextUsers = alreadyReacted
+      ? usersForEmoji.filter((u) => u !== currentUser)
+      : [...usersForEmoji, currentUser];
+
+    const updatedReactions = {
+      ...currentReactions,
+      [emoji]: nextUsers,
+    };
+
+    if (nextUsers.length === 0) {
+      delete updatedReactions[emoji];
+    }
+
+    if (table === "announcements") {
+      setAnnouncements((prev) =>
+        prev.map((a) =>
+          a.id === item.id ? { ...a, reactions: updatedReactions } : a,
+        ),
+      );
+    } else if (table === "events") {
+      setEvents((prev) =>
+        prev.map((ev) =>
+          ev.id === item.id ? { ...ev, reactions: updatedReactions } : ev,
+        ),
+      );
+    }
+
+    const { error } = await supabase
+      .from(table)
+      .update({ reactions: updatedReactions })
+      .eq("id", item.id);
+
+    if (error) {
+      console.error("שגיאה בעדכון ריאקציה:", error.message);
+    }
+  }
+
   useEffect(() => {
     if (activeGroup && currentUser) {
       fetchGroupData(activeGroup.id);
@@ -2589,6 +2638,10 @@ export default function App() {
                   openCreateItemModal={openCreateItemModal}
                   openEditItemModal={openEditItemModal}
                   handleDeleteItem={handleDeleteItem}
+                  currentUser={currentUser}
+                  onToggleReaction={(item, emoji) =>
+                    handleToggleReaction("announcements", item, emoji)
+                  }
                 />
               )}
 
@@ -2635,9 +2688,11 @@ export default function App() {
                   inlineItemInputs={inlineItemInputs}
                   setInlineItemInputs={setInlineItemInputs}
                   sendEventReminder={sendEventReminder}
+                  onToggleReaction={(item, emoji) =>
+                    handleToggleReaction("events", item, emoji)
+                  }
                 />
               )}
-
               {/* 4. Polls */}
               {activeTab === "polls" && (
                 <PollsView

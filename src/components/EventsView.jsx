@@ -20,6 +20,8 @@ import {
 
 import { shareToWhatsApp } from "../utils/whatsappShare";
 
+const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
+
 export default function EventsView({
   events = [],
   activeGroup,
@@ -42,6 +44,7 @@ export default function EventsView({
   inlineItemInputs,
   setInlineItemInputs,
   sendEventReminder,
+  onToggleReaction,
 }) {
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -398,6 +401,38 @@ export default function EventsView({
               {ev.description && (
                 <p className="text-sm text-slate-600">{ev.description}</p>
               )}
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {QUICK_EMOJIS.map((emoji) => {
+                  const users = Array.isArray(ev.reactions?.[emoji])
+                    ? ev.reactions[emoji]
+                    : [];
+                  const activeByMe = currentUser && users.includes(currentUser);
+
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => onToggleReaction?.(ev, emoji)}
+                      className={`px-2 py-0.5 rounded-full text-xs border transition flex items-center gap-1 ${
+                        activeByMe
+                          ? "bg-indigo-50 border-indigo-300 text-indigo-800 font-bold"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                      title={
+                        users.length > 0 ? users.join(", ") : `הגב עם ${emoji}`
+                      }
+                    >
+                      <span>{emoji}</span>
+                      {users.length > 0 && (
+                        <span className="text-[11px] font-bold">
+                          {users.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
 
               <div className="flex gap-2">
                 <a

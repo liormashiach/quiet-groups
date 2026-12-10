@@ -4,10 +4,13 @@ import {
   X,
   Plus,
   Calendar,
+  Check,
   CheckCircle2,
+  RotateCcw,
   Bell,
   AlertCircle,
 } from "lucide-react";
+import confetti from "canvas-confetti";
 
 export default function TasksView({
   activeGroup,
@@ -161,7 +164,9 @@ export default function TasksView({
   }
 
   async function handleCompleteTask(taskId, currentStatus) {
-    const isDone = currentStatus === "completed" || currentStatus === "done";
+    const isDone =
+      (currentStatus || "").toLowerCase() === "completed" ||
+      (currentStatus || "").toLowerCase() === "done";
     const nextStatus = isDone ? "pending" : "completed";
     const { error } = await supabase
       .from("tasks")
@@ -169,6 +174,13 @@ export default function TasksView({
       .eq("id", taskId);
 
     if (!error) {
+      if (!isDone) {
+        confetti({
+          particleCount: 55,
+          spread: 65,
+          origin: { y: 0.7 },
+        });
+      }
       fetchGroupData();
     }
   }
@@ -179,22 +191,33 @@ export default function TasksView({
     fetchGroupData();
   }
 
-  // חישוב דחיפות לפי תאריך יעד
-  function getTaskUrgency(dueDateStr, status) {
-    if (!dueDateStr || status === "completed" || status === "done") return null;
+  // חישוב דחיפות לפי תאריך יעד — מוצג רק למשימות שעדיין פתוחות
+  function getTaskUrgency(dueDateStr, isCompleted) {
+    if (!dueDateStr || isCompleted) return null;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const due = new Date(dueDateStr + "T00:00:00");
+    const due = new Date(`${dueDateStr.split("T")[0]}T00:00:00`);
     const diffDays = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
 
     if (diffDays < 0) {
-      return { text: `באיחור של ${Math.abs(diffDays)} ימים!`, urgent: true };
+      const overdueDays = Math.abs(diffDays);
+      return {
+        text:
+          overdueDays === 1
+            ? "באיחור של יום אחד!"
+            : `באיחור של ${overdueDays} ימים!`,
+        urgent: true,
+      };
     }
     if (diffDays === 0) {
       return { text: "לביצוע היום!", urgent: true };
     }
     if (diffDays <= 2) {
-      return { text: `תאריך יעד: עוד ${diffDays} ימים`, warning: true };
+      return {
+        text:
+          diffDays === 1 ? "תאריך יעד: מחר" : `תאריך יעד: עוד ${diffDays} ימים`,
+        warning: true,
+      };
     }
     return { text: `תאריך יעד: ${dueDateStr}`, normal: true };
   }
@@ -311,6 +334,7 @@ export default function TasksView({
       {/* סרגל סינון מהיר */}
       <div className="flex items-center justify-between gap-1 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm text-xs font-bold">
         <button
+          type="button"
           onClick={() => setFilterMode("all")}
           className={`flex-1 py-2 rounded-xl transition ${
             filterMode === "all"
@@ -321,6 +345,7 @@ export default function TasksView({
           הכל ({tasks.length})
         </button>
         <button
+          type="button"
           onClick={() => setFilterMode("mine")}
           className={`flex-1 py-2 rounded-xl transition ${
             filterMode === "mine"
@@ -331,6 +356,7 @@ export default function TasksView({
           המשימות שלי
         </button>
         <button
+          type="button"
           onClick={() => setFilterMode("pending")}
           className={`flex-1 py-2 rounded-xl transition ${
             filterMode === "pending"
@@ -341,6 +367,7 @@ export default function TasksView({
           פתוחות
         </button>
         <button
+          type="button"
           onClick={() => setFilterMode("completed")}
           className={`flex-1 py-2 rounded-xl transition ${
             filterMode === "completed"
@@ -373,7 +400,7 @@ export default function TasksView({
             const status = (task.status || "").toLowerCase();
             const isCompleted = status === "completed" || status === "done";
             const isTaskUrgent = task.description === "URGENT";
-            const urgency = getTaskUrgency(task.due_date, status);
+            const urgency = getTaskUrgency(task.due_date, isCompleted);
             const justReminded = Boolean(remindedTaskIds[task.id]);
 
             return (
@@ -381,13 +408,13 @@ export default function TasksView({
                 key={task.id}
                 className={`bg-white rounded-3xl p-4 border shadow-sm flex items-center justify-between gap-3 transition hover:shadow-md ${
                   isCompleted
-                    ? "border-emerald-200 bg-emerald-50/20 opacity-75"
+                    ? "border-emerald-200 bg-emerald-50/20 opacity-85"
                     : isTaskUrgent || urgency?.urgent
                       ? "border-rose-300 bg-rose-50/20"
                       : "border-slate-200/80"
                 }`}
               >
-                <div className="space-y-1 pr-1">
+                <div className="space-y-1 pr-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {isTaskUrgent && !isCompleted && (
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold flex items-center gap-1">
@@ -406,14 +433,19 @@ export default function TasksView({
                     <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">
                       {task.assigned_to}
                     </span>
+                    {isCompleted && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1">
+                        <CheckCircle2 size={12} /> הושלמה
+                      </span>
+                    )}
                   </div>
 
                   {task.due_date && (
                     <div
                       className={`text-xs flex items-center gap-1 font-medium ${
-                        urgency?.urgent
+                        !isCompleted && urgency?.urgent
                           ? "text-rose-600 font-bold"
-                          : urgency?.warning
+                          : !isCompleted && urgency?.warning
                             ? "text-amber-600"
                             : "text-slate-400"
                       }`}
@@ -424,7 +456,7 @@ export default function TasksView({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                   {!isCompleted && (
                     <>
                       <button
@@ -463,17 +495,27 @@ export default function TasksView({
                   )}
 
                   <button
+                    type="button"
                     onClick={() => handleCompleteTask(task.id, task.status)}
-                    className={`text-xs font-bold px-3.5 py-2.5 rounded-2xl transition shadow-sm flex items-center gap-1 ${
+                    className={`text-xs font-bold px-3 py-2 rounded-2xl transition shadow-sm flex items-center gap-1 ${
                       isCompleted
-                        ? "bg-slate-200 text-slate-700 hover:bg-slate-300"
-                        : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        ? "bg-white text-slate-700 border border-slate-300 hover:bg-slate-50"
+                        : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
                     }`}
                   >
-                    <CheckCircle2 size={14} />
-                    {isCompleted ? "בוטל (החזר)" : "בוצע"}
+                    {isCompleted ? (
+                      <>
+                        <RotateCcw size={13} /> החזר לפתוחות
+                      </>
+                    ) : (
+                      <>
+                        <Check size={14} /> סמן בוצע
+                      </>
+                    )}
                   </button>
+
                   <button
+                    type="button"
                     onClick={() => handleDeleteTask(task.id)}
                     className="text-slate-300 hover:text-rose-500 p-2 transition rounded-xl hover:bg-rose-50"
                     title="מחק משימה"

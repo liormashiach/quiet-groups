@@ -9,8 +9,11 @@ import {
   Clock,
 } from "lucide-react";
 
+const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
+
 export default function AnnouncementsView({
   announcements = [],
+  currentUser = "",
   canManage,
   isGroupAdmin,
   showExpired,
@@ -19,6 +22,7 @@ export default function AnnouncementsView({
   openEditItemModal,
   handleDeleteItem,
   togglePinAnnouncement,
+  onToggleReaction,
 }) {
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -42,7 +46,6 @@ export default function AnnouncementsView({
       })
     : visibleAnnouncements;
 
-  // הודעות נעוצות בראש הרשימה
   const sortedAnnouncements = [...filteredAnnouncements].sort((a, b) => {
     if (a.is_pinned && !b.is_pinned) return -1;
     if (!a.is_pinned && b.is_pinned) return 1;
@@ -51,7 +54,6 @@ export default function AnnouncementsView({
 
   return (
     <div className="space-y-3" dir="rtl">
-      {/* שורת חיפוש וכפתור הוספה ייעודי */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search
@@ -76,7 +78,6 @@ export default function AnnouncementsView({
         </button>
       </div>
 
-      {/* רשימת הודעות */}
       {sortedAnnouncements.length === 0 ? (
         <div className="text-center py-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
           <Megaphone size={26} className="mx-auto text-slate-400" />
@@ -163,6 +164,38 @@ export default function AnnouncementsView({
                 {ann.content}
               </p>
             )}
+
+            <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              {QUICK_EMOJIS.map((emoji) => {
+                const users = Array.isArray(ann.reactions?.[emoji])
+                  ? ann.reactions[emoji]
+                  : [];
+                const activeByMe = currentUser && users.includes(currentUser);
+
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => onToggleReaction?.(ann, emoji)}
+                    className={`px-2 py-0.5 rounded-full text-xs border transition flex items-center gap-1 ${
+                      activeByMe
+                        ? "bg-indigo-50 border-indigo-300 text-indigo-800 font-bold"
+                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                    }`}
+                    title={
+                      users.length > 0 ? users.join(", ") : `הגב עם ${emoji}`
+                    }
+                  >
+                    <span>{emoji}</span>
+                    {users.length > 0 && (
+                      <span className="text-[11px] font-bold">
+                        {users.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
             <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
               <span>פורסם ע״י {ann.author}</span>
