@@ -2768,6 +2768,7 @@ export default function App() {
                   currentUser={currentUser}
                   displayName={profile?.display_name}
                   groupMembersList={groupMembersList}
+                  events={events}
                 />
               )}
 

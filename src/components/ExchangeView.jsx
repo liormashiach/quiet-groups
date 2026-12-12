@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import {
   Repeat,
   Plus,
@@ -10,8 +10,6 @@ import {
   Share2,
   Layers,
   UserCheck,
-  Sparkles,
-  AlertTriangle,
   ShieldCheck,
   X,
   ChefHat,
@@ -19,8 +17,6 @@ import {
   LayoutGrid,
 } from "lucide-react";
 import ShoppingTemplatesModal from "./ShoppingTemplatesModal";
-
-const COOLDOWN_DAYS = 7;
 
 export default function ExchangeView({
   exchangeItems = [],
@@ -33,7 +29,6 @@ export default function ExchangeView({
   openEditItemModal,
   handleDeleteItem,
   toggleExchangeStatus,
-  onQuickAddItem,
   onAddBatchItems,
   labels,
 }) {
@@ -62,10 +57,7 @@ export default function ExchangeView({
 
   const [isRecipeModalOpen, setIsRecipeModalOpen] = useState(false);
 
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickCategory, setQuickCategory] = useState("כללי");
-
-  const [preventedCount, setPreventedCount] = useState(() => {
+  const [preventedCount] = useState(() => {
     const saved = localStorage.getItem("family_app_prevented_duplicates");
     return saved ? parseInt(saved, 10) || 0 : 0;
   });
@@ -123,14 +115,6 @@ export default function ExchangeView({
     setPurchasingItem(null);
   }
 
-  function incrementPreventedCount() {
-    const next = preventedCount + 1;
-    setPreventedCount(next);
-    localStorage.setItem("family_app_prevented_duplicates", String(next));
-    setQuickTitle("");
-    setQuickCategory("כללי");
-  }
-
   function isItemTaken(item) {
     const currentStatus = (item.status || "").toLowerCase();
     return (
@@ -142,130 +126,6 @@ export default function ExchangeView({
       Boolean(item.claimed_by) ||
       item.is_taken === true
     );
-  }
-
-  const historicalCatalog = useMemo(() => {
-    const map = new Map();
-    exchangeItems.forEach((item) => {
-      const cleanName = item.title?.trim();
-      if (!cleanName) return;
-      if (!map.has(cleanName) || item.category) {
-        map.set(cleanName, item.category || "כללי");
-      }
-    });
-    return map;
-  }, [exchangeItems]);
-
-  const suggestionTitles = useMemo(
-    () =>
-      Array.from(historicalCatalog.keys()).sort((a, b) =>
-        a.localeCompare(b, "he"),
-      ),
-    [historicalCatalog],
-  );
-
-  const duplicateGuard = useMemo(() => {
-    const normalizedInput = quickTitle.trim().toLowerCase();
-    if (normalizedInput.length < 2) return null;
-
-    const activeMatch = exchangeItems.find(
-      (item) =>
-        !isItemTaken(item) &&
-        (item.title || "").trim().toLowerCase() === normalizedInput,
-    );
-
-    if (activeMatch) {
-      return {
-        type: "active_duplicate",
-        item: activeMatch,
-        message: `"${activeMatch.title}" כבר נמצא ברשימת הקניות הפעילה (פורסם ע״י ${activeMatch.owner_name || "בן בית"}).`,
-      };
-    }
-
-    const now = new Date();
-    const recentMatch = exchangeItems.find((item) => {
-      if (!isItemTaken(item)) return false;
-      if ((item.title || "").trim().toLowerCase() !== normalizedInput) {
-        return false;
-      }
-      const refDateStr = item.updated_at || item.created_at;
-      if (!refDateStr) return false;
-      const diffDays = Math.floor(
-        (now - new Date(refDateStr)) / (1000 * 60 * 60 * 24),
-      );
-      return diffDays >= 0 && diffDays <= COOLDOWN_DAYS;
-    });
-
-    if (recentMatch) {
-      const refDateStr = recentMatch.updated_at || recentMatch.created_at;
-      const diffDays = Math.max(
-        0,
-        Math.floor((now - new Date(refDateStr)) / (1000 * 60 * 60 * 24)),
-      );
-      const whenText =
-        diffDays === 0
-          ? "היום"
-          : diffDays === 1
-            ? "אתמול"
-            : `לפני ${diffDays} ימים`;
-
-      return {
-        type: "recent_purchase",
-        item: recentMatch,
-        message: `שימו לב: "${recentMatch.title}" סומן כנקנה ${whenText}. בטוחים שצריך שוב?`,
-      };
-    }
-
-    return null;
-  }, [quickTitle, exchangeItems]);
-
-  const priceHistoryHint = useMemo(() => {
-    const normalized = quickTitle.trim().toLowerCase();
-    if (normalized.length < 2) return null;
-
-    const pricedMatches = exchangeItems.filter(
-      (it) =>
-        (it.title || "").trim().toLowerCase() === normalized &&
-        (it.price != null || it.store),
-    );
-    if (pricedMatches.length === 0) return null;
-
-    const latest = pricedMatches[0];
-    const cheapest = pricedMatches.reduce((best, cur) =>
-      cur.price != null && (best.price == null || cur.price < best.price)
-        ? cur
-        : best,
-    );
-    return { latest, cheapest };
-  }, [quickTitle, exchangeItems]);
-
-  function handleQuickTitleChange(newValue) {
-    setQuickTitle(newValue);
-    const trimmed = newValue.trim();
-    if (historicalCatalog.has(trimmed)) {
-      setQuickCategory(historicalCatalog.get(trimmed));
-    }
-  }
-
-  function proceedAddQuickItem() {
-    if (!quickTitle.trim()) return;
-
-    if (typeof onQuickAddItem === "function") {
-      onQuickAddItem({ title: quickTitle.trim(), category: quickCategory });
-    } else if (typeof openCreateItemModal === "function") {
-      openCreateItemModal({
-        title: quickTitle.trim(),
-        category: quickCategory,
-      });
-    }
-    setQuickTitle("");
-    setQuickCategory("כללי");
-  }
-
-  function handleQuickSubmit(e) {
-    e.preventDefault();
-    if (!quickTitle.trim()) return;
-    proceedAddQuickItem();
   }
 
   function isItemExpired(item) {
@@ -358,140 +218,18 @@ export default function ExchangeView({
         </div>
       )}
 
-      {/* שורת הוספה מהירה + כפתור מתכונים */}
-      <div className="bg-indigo-50/70 p-3 rounded-2xl border border-indigo-200 space-y-2 shadow-xs max-w-full overflow-hidden">
-        <form onSubmit={handleQuickSubmit} className="space-y-2">
-          <div className="flex gap-2 items-center min-w-0">
-            <div className="relative flex-1 min-w-0">
-              <Sparkles
-                size={14}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500"
-              />
-              <input
-                type="text"
-                list="exchange-history-suggestions"
-                placeholder="הוספה מהירה (למשל חלב, טחינה...)"
-                value={quickTitle}
-                onChange={(e) => handleQuickTitleChange(e.target.value)}
-                className="w-full bg-white border border-indigo-200 rounded-xl pr-9 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500 font-medium text-slate-800"
-              />
-              <datalist id="exchange-history-suggestions">
-                {suggestionTitles.map((itemTitle) => (
-                  <option
-                    key={itemTitle}
-                    value={itemTitle}
-                    label={historicalCatalog.get(itemTitle)}
-                  />
-                ))}
-              </datalist>
-            </div>
-
-            <select
-              value={quickCategory}
-              onChange={(e) => setQuickCategory(e.target.value)}
-              className="bg-white border border-indigo-200 rounded-xl px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 max-w-26.25 shrink-0"
-              title="בחר מחלקה"
-            >
-              <option value="כללי">כללי</option>
-              <option value="מוצרי חלב וביצים">חלב וביצים</option>
-              <option value="פירות וירקות">פירות וירקות</option>
-              <option value="מזווה ושימורים">מזווה</option>
-              <option value="בשר ודגים">בשר ודגים</option>
-              <option value="ניקיון ופארם">ניקיון ופארם</option>
-            </select>
-
-            <button
-              type="submit"
-              disabled={duplicateGuard?.type === "active_duplicate"}
-              className={`text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shadow-sm transition shrink-0 ${
-                duplicateGuard?.type === "active_duplicate"
-                  ? "bg-slate-300 text-slate-500 cursor-not-allowed"
-                  : "bg-indigo-600 hover:bg-indigo-700 text-white"
-              }`}
-            >
-              <Plus size={14} /> הוסף
-            </button>
-          </div>
-
-          <div className="flex justify-start">
-            <button
-              type="button"
-              onClick={() => setIsRecipeModalOpen(true)}
-              className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition"
-              title="פתח ערכות קנייה ומתכונים"
-            >
-              <ChefHat size={14} /> מתכונים 🍳
-            </button>
-          </div>
-        </form>
-
-        {duplicateGuard && (
-          <div
-            className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 flex-wrap ${
-              duplicateGuard.type === "active_duplicate"
-                ? "bg-rose-50 border-rose-200 text-rose-800"
-                : "bg-amber-50 border-amber-200 text-amber-900"
-            }`}
-          >
-            <div className="flex items-center gap-1.5 font-medium">
-              <AlertTriangle
-                size={14}
-                className={
-                  duplicateGuard.type === "active_duplicate"
-                    ? "text-rose-600 shrink-0"
-                    : "text-amber-600 shrink-0"
-                }
-              />
-              <span>{duplicateGuard.message}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={incrementPreventedCount}
-                className="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
-              >
-                <X size={12} /> ויתרתי (חסכנו!)
-              </button>
-
-              {duplicateGuard.type === "recent_purchase" && (
-                <button
-                  type="button"
-                  onClick={proceedAddQuickItem}
-                  className="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition"
-                >
-                  הוסף בכל זאת
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {priceHistoryHint && (
-          <div className="bg-white/90 border border-indigo-100 px-2.5 py-1.5 rounded-xl text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
-            <span>
-              💡 היסטוריית מחיר:{" "}
-              {priceHistoryHint.latest.price != null && (
-                <strong>
-                  {Number(priceHistoryHint.latest.price).toFixed(2)} ₪
-                </strong>
-              )}{" "}
-              {priceHistoryHint.latest.store &&
-                `(${priceHistoryHint.latest.store})`}
-            </span>
-            {priceHistoryHint.cheapest?.price != null &&
-              priceHistoryHint.cheapest.id !== priceHistoryHint.latest.id && (
-                <span className="text-emerald-700 font-bold">
-                  הכי זול אצלכם:{" "}
-                  {Number(priceHistoryHint.cheapest.price).toFixed(2)} ₪ (
-                  {priceHistoryHint.cheapest.store || "חנות לא צוינה"})
-                </span>
-              )}
-          </div>
-        )}
+      {/* כפתור ערכות קנייה ומתכונים + מודל BOM */}
+      <div className="flex justify-start">
+        <button
+          type="button"
+          onClick={() => setIsRecipeModalOpen(true)}
+          className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition"
+          title="פתח ערכות קנייה ומתכונים"
+        >
+          <ChefHat size={14} /> מתכונים 🍳
+        </button>
       </div>
 
-      {/* מודול ערכות קנייה ומתכונים דינמי (BOM) */}
       <ShoppingTemplatesModal
         isOpen={isRecipeModalOpen}
         onClose={() => setIsRecipeModalOpen(false)}
@@ -639,6 +377,16 @@ export default function ExchangeView({
                 <span className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.2 rounded-full font-normal">
                   {itemsInCategory.length}
                 </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openCreateItemModal({ category: categoryName })
+                  }
+                  className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 w-5 h-5 rounded-full flex items-center justify-center transition"
+                  title={`הוסף פריט למחלקת ${categoryName}`}
+                >
+                  <Plus size={12} />
+                </button>
               </div>
 
               <button
@@ -698,7 +446,13 @@ export default function ExchangeView({
                             {item.title}
                           </span>
                           {item.condition && (
-                            <span className="text-[11px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                            <span
+                              className={`text-[11px] px-1.5 py-0.5 rounded ${
+                                item.condition.startsWith("מתכון:")
+                                  ? "bg-amber-100 text-amber-900 font-bold"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
                               {item.condition}
                             </span>
                           )}

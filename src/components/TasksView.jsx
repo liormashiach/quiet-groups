@@ -9,6 +9,8 @@ import {
   RotateCcw,
   Bell,
   AlertCircle,
+  MessageSquareCheck,
+  Share2,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 
@@ -17,6 +19,7 @@ export default function TasksView({
   currentUser,
   displayName,
   groupMembersList = [],
+  events = [],
 }) {
   const [tasks, setTasks] = useState([]);
   const [members, setMembers] = useState([]);
@@ -27,8 +30,9 @@ export default function TasksView({
   const [dueDate, setDueDate] = useState("");
   const [isImportant, setIsImportant] = useState(false);
   const [remindedTaskIds, setRemindedTaskIds] = useState({});
+  const [ackedTaskIds, setAckedTaskIds] = useState({});
 
-  // פילטרים: 'all' | 'mine' | 'pending' | 'completed'
+  const [summaryTarget, setSummaryTarget] = useState("ALL");
   const [filterMode, setFilterMode] = useState("all");
 
   useEffect(() => {
@@ -45,7 +49,6 @@ export default function TasksView({
     );
   }
 
-  // מציאת המזהה המדויק של הנמען כפי שנשמר בטבלת notifications
   function resolveRecipientLabel(assigneeName) {
     const match = groupMembersList.find(
       (m) => m.profiles?.display_name === assigneeName,
@@ -68,6 +71,92 @@ export default function TasksView({
       actor_user: currentUser,
       message,
     });
+  }
+
+  async function sendAckToGroupAdmins(task) {
+    if (!activeGroup?.id || !currentUser) return;
+
+    const admins = groupMembersList
+      .filter((m) => m.role === "admin" && m.profiles?.display_name)
+      .map((m) =>
+        m.profiles.role_badge
+          ? `${m.profiles.display_name} (${m.profiles.role_badge})`
+          : m.profiles.display_name,
+      );
+
+    const targets = admins.length > 0 ? admins : members;
+    for (const target of targets) {
+      if (target && target !== currentUser && target !== task.assigned_to) {
+        await supabase.from("notifications").insert({
+          group_id: activeGroup.id,
+          recipient_user: target,
+          actor_user: currentUser,
+          message: `✅ ${currentUser} אישר/ה שקיבל/ה את המשימה: "${task.title}"`,
+        });
+      }
+    }
+
+    setAckedTaskIds((prev) => ({ ...prev, [task.id]: true }));
+    setTimeout(() => {
+      setAckedTaskIds((prev) => ({ ...prev, [task.id]: false }));
+    }, 3000);
+  }
+
+  function handleShareUserSummaryToWhatsApp() {
+    const isAllUsers = !summaryTarget || summaryTarget === "ALL";
+    const todayIso = new Date().toISOString().split("T")[0];
+
+    const openUserTasks = tasks.filter((t) => {
+      const st = (t.status || "").toLowerCase();
+      const isDone = st === "done" || st === "completed";
+      if (isDone) return false;
+      if (isAllUsers) return true;
+      return (
+        t.assigned_to === summaryTarget ||
+        (t.assigned_to || "").includes(summaryTarget)
+      );
+    });
+
+    const upcomingEvents = (events || []).filter((ev) => {
+      if (!ev.event_date) return false;
+      const endIso = ev.end_date || ev.event_date;
+      return endIso >= todayIso;
+    });
+
+    const headerName = isAllUsers ? "כל הקבוצה" : summaryTarget;
+    const lines = [
+      `📋 *סיכום עבור ${headerName}*${activeGroup?.name ? ` (${activeGroup.name})` : ""}`,
+      "",
+      `✅ *משימות פתוחות (${openUserTasks.length}):*`,
+    ];
+
+    if (openUserTasks.length === 0) {
+      lines.push("• אין משימות פתוחות כרגע 🎉");
+    } else {
+      openUserTasks.forEach((t, idx) => {
+        const urgentTag = t.description === "URGENT" ? " 🚨" : "";
+        const duePart = t.due_date ? ` (יעד: ${t.due_date.split("T")[0]})` : "";
+        const ownerPart =
+          isAllUsers && t.assigned_to ? ` — ${t.assigned_to}` : "";
+        lines.push(`${idx + 1}. ${t.title}${urgentTag}${duePart}${ownerPart}`);
+      });
+    }
+
+    lines.push("");
+    lines.push(`📅 *אירועים קרובים (${upcomingEvents.length}):*`);
+
+    if (upcomingEvents.length === 0) {
+      lines.push("• אין אירועים קרובים ביומן");
+    } else {
+      upcomingEvents.slice(0, 6).forEach((ev, idx) => {
+        const datePart = ev.date_str || ev.event_date;
+        const locPart = ev.location ? ` | ${ev.location}` : "";
+        lines.push(`${idx + 1}. ${ev.title} (${datePart})${locPart}`);
+      });
+    }
+
+    const text = lines.join("\n");
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   }
 
   async function fetchGroupData() {
@@ -117,7 +206,6 @@ export default function TasksView({
     ]);
 
     if (!error) {
-      // שליחת התראה פנימית שקטה למי שהמשימה שויכה אליו
       const prefix = isImportant ? "🚨 משימה חשובה חדשה" : "📋 משימה חדשה";
       const duePart = dueDate ? ` (עד ${dueDate})` : "";
       await sendTaskNotification(
@@ -168,9 +256,18 @@ export default function TasksView({
       (currentStatus || "").toLowerCase() === "completed" ||
       (currentStatus || "").toLowerCase() === "done";
     const nextStatus = isDone ? "pending" : "completed";
+
+    const updatePayload = isDone
+      ? { status: nextStatus, completed_by: null, completed_at: null }
+      : {
+          status: nextStatus,
+          completed_by: currentUser || displayName || "משתמש",
+          completed_at: new Date().toISOString(),
+        };
+
     const { error } = await supabase
       .from("tasks")
-      .update({ status: nextStatus })
+      .update(updatePayload)
       .eq("id", taskId);
 
     if (!error) {
@@ -191,7 +288,6 @@ export default function TasksView({
     fetchGroupData();
   }
 
-  // חישוב דחיפות לפי תאריך יעד — מוצג רק למשימות שעדיין פתוחות
   function getTaskUrgency(dueDateStr, isCompleted) {
     if (!dueDateStr || isCompleted) return null;
     const today = new Date();
@@ -222,7 +318,6 @@ export default function TasksView({
     return { text: `תאריך יעד: ${dueDateStr}`, normal: true };
   }
 
-  // סינון המשימות לפי המצב הנבחר
   const filteredTasks = tasks.filter((task) => {
     const status = (task.status || "").toLowerCase();
     const isCompleted = status === "completed" || status === "done";
@@ -299,7 +394,6 @@ export default function TasksView({
             </div>
           </div>
 
-          {/* סימון משימה חשובה */}
           <label
             className={`flex items-center justify-between p-3 rounded-2xl border cursor-pointer transition ${
               isImportant
@@ -330,6 +424,35 @@ export default function TasksView({
           </button>
         </div>
       </form>
+
+      {/* שליחת סיכום משימות ואירועים לפי משתמש לוואטסאפ */}
+      <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-1 min-w-44">
+          <span className="text-xs font-bold text-emerald-900 shrink-0">
+            סיכום לוואטסאפ:
+          </span>
+          <select
+            value={summaryTarget}
+            onChange={(e) => setSummaryTarget(e.target.value)}
+            className="flex-1 bg-white border border-emerald-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none"
+          >
+            <option value="ALL">כל הקבוצה</option>
+            {members.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleShareUserSummaryToWhatsApp}
+          className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 shadow-xs transition shrink-0"
+        >
+          <Share2 size={13} /> שלח סיכום
+        </button>
+      </div>
 
       {/* סרגל סינון מהיר */}
       <div className="flex items-center justify-between gap-1 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm text-xs font-bold">
@@ -402,6 +525,7 @@ export default function TasksView({
             const isTaskUrgent = task.description === "URGENT";
             const urgency = getTaskUrgency(task.due_date, isCompleted);
             const justReminded = Boolean(remindedTaskIds[task.id]);
+            const justAcked = Boolean(ackedTaskIds[task.id]);
 
             return (
               <div
@@ -435,7 +559,10 @@ export default function TasksView({
                     </span>
                     {isCompleted && (
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1">
-                        <CheckCircle2 size={12} /> הושלמה
+                        <CheckCircle2 size={12} />{" "}
+                        {task.completed_by
+                          ? `בוצע ע״י ${task.completed_by}`
+                          : "הושלמה"}
                       </span>
                     )}
                   </div>
@@ -474,7 +601,23 @@ export default function TasksView({
                         <AlertCircle size={16} />
                       </button>
 
-                      {!isAssignedToMe(task.assigned_to) && (
+                      {isAssignedToMe(task.assigned_to) ? (
+                        <button
+                          type="button"
+                          onClick={() => sendAckToGroupAdmins(task)}
+                          className={`p-2 rounded-xl transition text-xs font-bold flex items-center gap-1 ${
+                            justAcked
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
+                          }`}
+                          title="שלח אישור קבלה למנהלי הקבוצה"
+                        >
+                          <MessageSquareCheck size={15} />
+                          <span className="text-[10px]">
+                            {justAcked ? "אושר!" : "קיבלתי"}
+                          </span>
+                        </button>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => handleSendManualReminder(task)}
