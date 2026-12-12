@@ -587,4 +587,3 @@ export default function EventsView({
     </div>
   );
 }
-ב;
