@@ -7,11 +7,8 @@ import {
   Sparkles,
   Check,
   Plus,
-  ThumbsUp,
-  MapPin,
   Users,
   Trash2,
-  Edit2,
   FolderPlus,
   Bell,
   Clock,
@@ -26,24 +23,18 @@ import {
   Phone,
   UserCog,
   MailCheck,
-  ChevronRight,
-  ChevronLeft,
-  CalendarPlus,
-  Download,
   X,
   Share2,
   UserCheck,
   Wallet,
-  ExternalLink,
   Settings2,
   ShoppingCart,
   Utensils,
-  RotateCcw,
   Wrench,
+  Languages,
 } from "lucide-react";
 
 import TasksView from "./components/TasksView";
-import ArchiveView from "./components/ArchiveView";
 import CollectionsView from "./components/CollectionsView";
 import EventsView from "./components/EventsView";
 import AnnouncementsView from "./components/AnnouncementsView";
@@ -53,8 +44,14 @@ import RecommendationsView from "./components/RecommendationsView";
 import ContactsView from "./components/ContactsView";
 import MaintenanceView from "./components/MaintenanceView";
 import { shareToWhatsApp } from "./utils/whatsappShare";
+import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
+import { TRANSLATIONS } from "./i18n/translations";
+import AttendanceView from "./components/AttendanceView";
+import WeeklySummaryModal from "./components/WeeklySummaryModal";
 
-export default function App() {
+function AppContent() {
+  const { lang, toggleLang, isRTL, t } = useLanguage();
+
   // --- Auth & Profile State ---
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -66,8 +63,9 @@ export default function App() {
   const [roleBadge, setRoleBadge] = useState("");
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
+  const [showWeeklySummaryModal, setShowWeeklySummaryModal] = useState(false);
 
-  // WhatsApp Share Prompt State (נפתח מיד אחרי יצירת פריט חדש)
+  // WhatsApp Share Prompt State
   const [sharePrompt, setSharePrompt] = useState(null);
 
   // Password Recovery Modal
@@ -95,10 +93,6 @@ export default function App() {
   const [loadingMembers, setLoadingMembers] = useState(false);
 
   // Calendar Month Grid State
-  const [calendarMonth, setCalendarMonth] = useState(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
-  });
   const [selectedDateFilter, setSelectedDateFilter] = useState(null);
 
   // Join Group Modal
@@ -140,7 +134,20 @@ export default function App() {
   const [newChecklistInput, setNewChecklistInput] = useState("");
   const [inlineItemInputs, setInlineItemInputs] = useState({});
   const [isSaving, setIsSaving] = useState(false);
-  const savingLockRef = useRef(false); // נעילה מיידית למניעת לחיצה כפולה
+  const savingLockRef = useRef(false);
+  const fetchSeqRef = useRef(0);
+  const activeGroupIdRef = useRef(null);
+
+  useEffect(() => {
+    activeGroupIdRef.current = activeGroup?.id || null;
+  }, [activeGroup?.id]);
+
+  const currentUserRef = useRef("");
+
+  // Recurring Collections State
+  const [isRecurringCollection, setIsRecurringCollection] = useState(false);
+  const [recurringMonthsCount, setRecurringMonthsCount] = useState("10");
+  const [recurringBillingDay, setRecurringBillingDay] = useState("1");
 
   // Group Modal State
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -179,133 +186,77 @@ export default function App() {
   const currentUser = profile
     ? `${profile.display_name}${userUnitKey || userRelation ? ` (${userUnitKey ? userUnitKey : ""}${userUnitKey && userRelation ? " • " : ""}${userRelation})` : ""}`
     : "";
+  currentUserRef.current = currentUser;
   const isGroupAdmin = activeGroup?.myRole === "admin";
+  const isStaffOrAdmin =
+    isGroupAdmin ||
+    /גננת|סייעת|צוות|מנהל|staff|teacher/i.test(userRelation || "");
 
   const ALL_TABS_CONFIG = [
-    { id: "announcements", label: "הודעות", icon: Megaphone },
-    { id: "exchange", label: "החלפות / קניות", icon: Repeat },
-    { id: "events", label: "יומן", icon: Calendar },
-    { id: "polls", label: "סקרים / בקשות", icon: BarChart2 },
-    { id: "collections", label: "גבייה", icon: Wallet },
-    { id: "recommendations", label: "המלצות", icon: Sparkles },
-    { id: "contacts", label: "טלפונים", icon: Phone },
-    { id: "tasks", label: "משימות", icon: Check },
-    { id: "maintenance", label: "תחזוקה", icon: Wrench },
+    { id: "announcements", label: t("tabs.announcements"), icon: Megaphone },
+    { id: "exchange", label: t("tabs.exchange"), icon: Repeat },
+    { id: "supplies", label: "הצטיידות", icon: ShoppingCart },
+    { id: "events", label: t("tabs.events"), icon: Calendar },
+    { id: "polls", label: t("tabs.polls"), icon: BarChart2 },
+    { id: "collections", label: t("tabs.collections"), icon: Wallet },
+    { id: "recommendations", label: t("tabs.recommendations"), icon: Sparkles },
+    { id: "contacts", label: t("tabs.contacts"), icon: Phone },
+    { id: "tasks", label: t("tabs.tasks"), icon: Check },
+    { id: "maintenance", label: t("tabs.maintenance"), icon: Wrench },
+    { id: "attendance", label: "נוכחות", icon: UserCheck },
   ];
 
   // קריאת פרמטרים מה-URL בעת כניסה מקישור שיתוף (Deep Link)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const targetTab = params.get("tab");
-    const targetGroup = params.get("group");
+    const targetGroup = params.get("group") || params.get("join");
 
     if (targetTab) {
       setActiveTab(targetTab);
     }
-
-    if (targetGroup && typeof handleJoinByCode === "function") {
-      setJoinCodeInput?.(targetGroup);
+    if (targetGroup) {
+      setJoinCodeInput(targetGroup.toUpperCase());
+      setShowJoinModal(true);
     }
-
     if (targetTab || targetGroup) {
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
 
+  function addMonthsKeepDay(isoDateStr, monthsToAdd) {
+    const base = isoDateStr ? new Date(`${isoDateStr}T00:00:00`) : new Date();
+    const targetYear = base.getFullYear();
+    const targetMonth = base.getMonth() + monthsToAdd;
+    const originalDay = base.getDate();
+
+    const lastDayOfTargetMonth = new Date(
+      targetYear,
+      targetMonth + 1,
+      0,
+    ).getDate();
+    const safeDay = Math.min(originalDay, lastDayOfTargetMonth);
+
+    const result = new Date(targetYear, targetMonth, safeDay);
+    const yyyy = result.getFullYear();
+    const mm = String(result.getMonth() + 1).padStart(2, "0");
+    const dd = String(result.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
   function getGroupLabels(type) {
-    if (type === "family") {
-      return {
-        announcementsTitle: "📌 הודעות הבית",
-        announcementsNav: "הודעות",
-        announcementsRolePlaceholder: "מי מפרסם (למשל: אבא / אמא)",
-        exchangeTitle: "🛒 רשימת קניות לבית",
-        exchangeNav: "קניות",
-        exchangeItemPlaceholder: "מה חסר בבית? (למשל: חלב 3%, לחם, ביצים)",
-        exchangeCatPlaceholder: "מחלקה (סופר / פארם / ירקות)",
-        exchangeDescPlaceholder: "כמות או הערה (למשל: 2 קרטונים)",
-        exchangeActionBtn: "קניתי ✅",
-        exchangeUndoBtn: "החזר לרשימה",
-        exchangeStatusBadge: "נקנה ע״י",
-        exchangeEmoji: "🛒",
-        eventsTitle: "📅 יומן משפחתי",
-        pollsTitle: "🍽️ בקשות והצבעות",
-        pollsNav: "בקשות",
-        pollsQuestionPlaceholder: "מה הבקשה? (למשל: מה אוכלים מחר בצהריים?)",
-        collectionsTitle: "💳 תקציב משותף",
-        recommendationsTitle: "⭐ המלצות משפחתיות",
-        contactsTitle: "📞 טלפונים חשובים",
-        contactsRolePlaceholder: "קשר (למשל: סבתא / רופא ילדים)",
-      };
-    }
-    if (type === "kindergarten") {
-      return {
-        announcementsTitle: "📢 עדכוני הגן והצוות",
-        announcementsNav: "עדכונים",
-        announcementsRolePlaceholder: "תפקיד (למשל: גננת / ועד הורים)",
-        exchangeTitle: "🔄 קח-תן הורים",
-        exchangeNav: "החלפות",
-        exchangeItemPlaceholder: "שם הפריט למסירה / השאלה",
-        exchangeCatPlaceholder: "קטגוריה (ספרים / בגדים / צעצועים)",
-        exchangeDescPlaceholder: "מצב הפריט...",
-        exchangeActionBtn: "שמור לי!",
-        exchangeUndoBtn: "בטל שמירה",
-        exchangeStatusBadge: "שמור עבור",
-        exchangeEmoji: "🧸",
-        eventsTitle: "📅 יומן ופעילויות גן",
-        pollsTitle: "📊 הצבעות הורים",
-        pollsNav: "סקרים",
-        pollsQuestionPlaceholder: "שאלת הסקר (למשל: איזו מתנה לקנות לגננת?)",
-        collectionsTitle: "💳 גביית הורים ומתנות",
-        recommendationsTitle: "⭐ המלצות הורים",
-        contactsTitle: "📞 צוות הגן והורים",
-        contactsRolePlaceholder: "תפקיד (למשל: גננת / סייעת)",
-      };
-    }
-    if (type === "general") {
-      return {
-        announcementsTitle: "📢 הודעות צוות / מנהל",
-        announcementsNav: "הודעות",
-        announcementsRolePlaceholder: "תפקיד (למשל: מנהל/ת / מוביל צוות)",
-        exchangeTitle: "🔄 שיתוף והשאלות",
-        exchangeNav: "שיתוף",
-        exchangeItemPlaceholder: "שם הפריט",
-        exchangeCatPlaceholder: "קטגוריה",
-        exchangeDescPlaceholder: "פרטים נוספים...",
-        exchangeActionBtn: "שמור לי!",
-        exchangeUndoBtn: "בטל שמירה",
-        exchangeStatusBadge: "שמור עבור",
-        exchangeEmoji: "📦",
-        eventsTitle: "📅 יומן ומפגשים",
-        pollsTitle: "📊 סקרים והחלטות",
-        pollsNav: "סקרים",
-        pollsQuestionPlaceholder: "שאלת הסקר",
-        collectionsTitle: "💳 איסוף כספים",
-        recommendationsTitle: "⭐ המלצות וקישורים",
-        contactsTitle: "📞 אנשי קשר",
-        contactsRolePlaceholder: "תפקיד / מחלקה",
-      };
-    }
+    const langLabels =
+      TRANSLATIONS[lang]?.groupLabels || TRANSLATIONS.he.groupLabels;
+    const emojiByType = {
+      family: "🛒",
+      kindergarten: "🧸",
+      general: "📦",
+      building: "🎁",
+    };
+    const resolvedType = langLabels[type] ? type : "building";
     return {
-      announcementsTitle: "📢 הודעות ועד הבית",
-      announcementsNav: "ועד הבית",
-      announcementsRolePlaceholder: "תפקיד (למשל: ועד הבית / חברת ניהול)",
-      exchangeTitle: "🔄 לוח קח-תן שכנים",
-      exchangeNav: "החלפות",
-      exchangeItemPlaceholder: "שם הפריט",
-      exchangeCatPlaceholder: "קטגוריה",
-      exchangeDescPlaceholder: "מצב הפריט...",
-      exchangeActionBtn: "שמור לי!",
-      exchangeUndoBtn: "בטל שמירה",
-      exchangeStatusBadge: "שמור עבור",
-      exchangeEmoji: "🎁",
-      eventsTitle: "📅 יומן ואירועי בניין",
-      pollsTitle: "📊 סקרים והחלטות דיירים",
-      pollsNav: "סקרים",
-      pollsQuestionPlaceholder: "שאלת הסקר",
-      collectionsTitle: "💳 גביית ועד ותשלומים",
-      recommendationsTitle: "⭐ המלצות השכנים",
-      contactsTitle: "📞 טלפונים חיוניים",
-      contactsRolePlaceholder: "תפקיד (למשל: אינסטלטור / חשמלאי / ועד)",
+      ...langLabels[resolvedType],
+      exchangeEmoji: emojiByType[resolvedType] || "🎁",
     };
   }
 
@@ -320,6 +271,56 @@ export default function App() {
     );
   }
 
+  function getDefaultTabsForGroupType(type) {
+    if (type === "kindergarten") {
+      return [
+        "announcements",
+        "attendance",
+        "exchange",
+        "supplies",
+        "events",
+        "polls",
+        "collections",
+        "contacts",
+        "tasks",
+      ];
+    }
+    if (type === "family") {
+      return [
+        "announcements",
+        "exchange",
+        "events",
+        "polls",
+        "collections",
+        "recommendations",
+        "tasks",
+        "maintenance",
+      ];
+    }
+    if (type === "building") {
+      return [
+        "announcements",
+        "exchange",
+        "events",
+        "polls",
+        "collections",
+        "recommendations",
+        "contacts",
+        "maintenance",
+      ];
+    }
+    return ALL_TABS_CONFIG.map((tab) => tab.id);
+  }
+
+  function handleGroupTypeChange(newType) {
+    setGroupType(newType);
+    if (!editingGroup) {
+      setGroupEnabledTabs(getDefaultTabsForGroupType(newType));
+    } else if (newType !== "kindergarten") {
+      setGroupEnabledTabs((prev) => prev.filter((id) => id !== "attendance"));
+    }
+  }
+
   async function handleGoogleLogin() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -330,7 +331,6 @@ export default function App() {
     if (error) setAuthError(error.message);
   }
 
-  // ספירת פריטים / משימות משויכות אישית עבור לשוניות הניווט
   function getTabBadgeCount(tabId) {
     if (tabId === "tasks") {
       if (!profile && !currentUser) return 0;
@@ -338,7 +338,7 @@ export default function App() {
       return tasks.filter((task) => {
         const status = (task.status || "").toLowerCase();
         const isDone = status === "done" || status === "completed";
-        if (isDone) return false; // אם בוצע - לא לספור
+        if (isDone) return false;
 
         const assignee = task.assigned_to || task.assignee || "";
         return (
@@ -352,7 +352,6 @@ export default function App() {
     return 0;
   }
 
-  // חיפוש חי מול טבלת המוצרים והמחירים האמיתיים ב-Supabase
   async function searchRealProducts(queryText) {
     const clean = queryText.trim();
     if (clean.length < 2) {
@@ -386,78 +385,102 @@ export default function App() {
   }
 
   async function fetchGroupData(groupId) {
+    if (!groupId) {
+      setLoading(false);
+      return;
+    }
+
+    const requestId = ++fetchSeqRef.current;
+    activeGroupIdRef.current = groupId;
+
+    setAnnouncements([]);
+    setExchangeItems([]);
+    setEvents([]);
+    setRecommendations([]);
+    setPolls([]);
+    setContacts([]);
+    setCollections([]);
+    setTasks([]);
+    setAssets([]);
     setLoading(true);
-    const [
-      annRes,
-      exRes,
-      evRes,
-      recRes,
-      pollRes,
-      contactRes,
-      colRes,
-      tasksRes,
-      assetsRes,
-    ] = await Promise.all([
-      supabase
-        .from("announcements")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("exchange_items")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("events")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("event_date", { ascending: true })
-        .order("event_time", { ascending: true }),
-      supabase
-        .from("recommendations")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("polls")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("contacts")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("collections")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("tasks")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("assets")
-        .select("*")
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false }),
-    ]);
 
-    setAnnouncements(annRes.data || []);
-    setExchangeItems(exRes.data || []);
-    setEvents(evRes.data || []);
-    setRecommendations(recRes.data || []);
-    setPolls(pollRes.data || []);
-    setContacts(contactRes.data || []);
-    setCollections(colRes.data || []);
-    setTasks(tasksRes.data || []);
-    setAssets(assetsRes.data || []);
-    setLoading(false);
+    try {
+      const results = await Promise.allSettled([
+        supabase
+          .from("announcements")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("exchange_items")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("events")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("event_date", { ascending: true })
+          .order("event_time", { ascending: true }),
+        supabase
+          .from("recommendations")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("polls")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("contacts")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("collections")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("tasks")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("assets")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("created_at", { ascending: false }),
+      ]);
+
+      if (
+        requestId !== fetchSeqRef.current ||
+        activeGroupIdRef.current !== groupId
+      ) {
+        return;
+      }
+
+      const pickData = (idx) =>
+        results[idx]?.status === "fulfilled"
+          ? results[idx].value?.data || []
+          : [];
+
+      setAnnouncements(pickData(0));
+      setExchangeItems(pickData(1));
+      setEvents(pickData(2));
+      setRecommendations(pickData(3));
+      setPolls(pickData(4));
+      setContacts(pickData(5));
+      setCollections(pickData(6));
+      setTasks(pickData(7));
+      setAssets(pickData(8));
+    } finally {
+      if (requestId === fetchSeqRef.current) {
+        setLoading(false);
+      }
+    }
   }
-
   function openCreateAssetModal() {
     setEditingAsset(null);
     setFormAssetName("");
@@ -491,8 +514,6 @@ export default function App() {
       notes: formAssetNotes.trim(),
     };
 
-    console.log("Attempting to save asset payload:", payload);
-
     if (editingAsset) {
       setAssets((prev) =>
         prev.map((a) => (a.id === editingAsset.id ? { ...a, ...payload } : a)),
@@ -510,11 +531,9 @@ export default function App() {
         .single();
 
       if (error) {
-        console.error("Supabase Insert Asset Error:", error);
         alert("שגיאה בשמירת הנכס: " + error.message);
-      } else {
-        console.log("Asset saved successfully:", data);
-        if (data) setAssets((prev) => [data, ...prev]);
+      } else if (data) {
+        setAssets((prev) => [data, ...prev]);
       }
     }
     setShowAssetModal(false);
@@ -542,15 +561,13 @@ export default function App() {
         prev.map((item) => (item.id === asset.id ? data : item)),
       );
     } else {
-      console.error("שגיאה בעדכון טיפול:", error?.message);
       alert("לא ניתן היה לעדכן את תאריך הטיפול. בדוק הרשאות ב-Supabase.");
     }
   }
-  // מודול 6: המרת תוצאות סקר לאירוע ביומן (לפי תאריך התפוגה של הסקר או ברירת מחדל)
+
   async function convertPollOptionToEvent(poll, winningOptionText) {
     if (!activeGroup) return;
 
-    // שימוש בתאריך התפוגה של הסקר אם קיים, אחרת תאריך היום
     const targetDate = poll.expires_at
       ? poll.expires_at.split("T")[0]
       : new Date().toISOString().split("T")[0];
@@ -586,15 +603,7 @@ export default function App() {
     }
   }
 
-  // 1. Session & Auth Listener
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const urlJoinCode = params.get("join");
-    if (urlJoinCode) {
-      setJoinCodeInput(urlJoinCode.toUpperCase());
-      setShowJoinModal(true);
-    }
-
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       if (session?.user) fetchUserProfile(session.user);
@@ -655,10 +664,7 @@ export default function App() {
         redirectTo: window.location.origin,
       });
       if (error) setAuthError(error.message);
-      else
-        setAuthMessage(
-          "נשלח אליך מייל עם קישור לאיפוס סיסמה! בדוק את תיבת הדואר.",
-        );
+      else setAuthMessage(t("auth.resetSent"));
       setAuthLoading(false);
       return;
     }
@@ -687,7 +693,7 @@ export default function App() {
         email,
         password,
       });
-      if (error) setAuthError("אימייל או סיסמה שגויים");
+      if (error) setAuthError(t("auth.invalidCredentials"));
     }
     setAuthLoading(false);
   }
@@ -715,7 +721,6 @@ export default function App() {
     if (!profile) return;
     setEditProfileName(profile.display_name || "");
     setEditProfileBadge(profile.role_badge || "");
-    // טעינת הערכים הספציפיים מתוך חברותך בקבוצה הפעילה
     const membership = groupMembersList.find(
       (m) => m.user_id === session?.user?.id,
     );
@@ -728,7 +733,6 @@ export default function App() {
     e.preventDefault();
     if (!profile || !editProfileName.trim()) return;
 
-    // 1. עדכון שם כללי בפרופיל
     await supabase
       .from("profiles")
       .update({
@@ -737,7 +741,6 @@ export default function App() {
       })
       .eq("id", profile.id);
 
-    // 2. עדכון השיוך הספציפי (יחידה ותפקיד) ברמת הקבוצה הפעילה
     if (activeGroup && session?.user) {
       await supabase
         .from("group_members")
@@ -761,7 +764,6 @@ export default function App() {
     setShowProfileModal(false);
   }
 
-  // Load Groups
   useEffect(() => {
     if (session?.user) loadMyGroups(session.user.id);
   }, [session?.user?.id]);
@@ -783,7 +785,7 @@ export default function App() {
           if (typeof tabs === "string") {
             try {
               tabs = JSON.parse(tabs);
-            } catch (e) {
+            } catch {
               tabs = null;
             }
           }
@@ -791,7 +793,7 @@ export default function App() {
             ...group,
             enabled_tabs: Array.isArray(tabs)
               ? tabs
-              : ALL_TABS_CONFIG.map((t) => t.id),
+              : ALL_TABS_CONFIG.map((tab) => tab.id),
             myRole: row.role,
             myUnitKey: row.unit_key,
             myMemberRelation: row.member_relation,
@@ -808,8 +810,8 @@ export default function App() {
     setLoading(false);
   }
 
-  // --- Group Members List & Role Management ---
-  async function loadGroupMembers(groupId) {
+  async function loadGroupMembers(groupId, requestId = null) {
+    if (!groupId) return;
     setLoadingMembers(true);
     const { data, error } = await supabase
       .from("group_members")
@@ -819,6 +821,13 @@ export default function App() {
       .eq("group_id", groupId)
       .order("joined_at", { ascending: true });
 
+    if (
+      activeGroupIdRef.current !== groupId ||
+      (requestId !== null && requestId !== fetchSeqRef.current)
+    ) {
+      return;
+    }
+
     if (!error && data) {
       setGroupMembersList(data);
     } else {
@@ -826,7 +835,9 @@ export default function App() {
         .from("group_members")
         .select("*")
         .eq("group_id", groupId);
-      setGroupMembersList(rawMembers || []);
+      if (activeGroupIdRef.current === groupId) {
+        setGroupMembersList(rawMembers || []);
+      }
     }
     setLoadingMembers(false);
   }
@@ -856,7 +867,6 @@ export default function App() {
     await supabase.from("group_members").delete().eq("id", memberRow.id);
   }
 
-  // --- Join & Share ---
   async function handleJoinByCode(e) {
     e.preventDefault();
     setJoinError("");
@@ -894,11 +904,6 @@ export default function App() {
       return;
     }
 
-    await supabase
-      .from("groups")
-      .update({ members_count: (targetGroup.members_count || 1) + 1 })
-      .eq("id", targetGroup.id);
-
     const newGroupObj = { ...targetGroup, myRole: "member" };
     setGroups((prev) => [...prev, newGroupObj]);
     setActiveGroup(newGroupObj);
@@ -920,7 +925,11 @@ export default function App() {
     if (!activeGroup?.invite_code) return;
     const inviteUrl = `${window.location.origin}/?join=${activeGroup.invite_code}`;
     const text = `היי! מוזמנים להצטרף לקבוצה השקטה שלנו "${activeGroup.name}" (בלי חפירות ובלי חשיפת טלפון).\nקוד הצטרפות: ${activeGroup.invite_code}\nאו בלחיצה ישירה: ${inviteUrl}`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
   }
 
   async function toggleExchangeStatus(item, price = null, store = null) {
@@ -1007,23 +1016,38 @@ export default function App() {
       console.error("שגיאה בעדכון ריאקציה:", error.message);
     }
   }
+  const lastLoadedGroupIdRef = useRef(null);
 
   useEffect(() => {
-    if (activeGroup && currentUser) {
-      fetchGroupData(activeGroup.id);
-      loadGroupMembers(activeGroup.id);
-      fetchNotifications();
+    const groupId = activeGroup?.id;
+    const userId = session?.user?.id;
+    if (!groupId || !userId) return;
+
+    const isGroupSwitch = lastLoadedGroupIdRef.current !== groupId;
+    lastLoadedGroupIdRef.current = groupId;
+    activeGroupIdRef.current = groupId;
+
+    if (isGroupSwitch) {
       setSelectedDateFilter(null);
-
-      const enabledTabs =
-        activeGroup.enabled_tabs || ALL_TABS_CONFIG.map((t) => t.id);
-      if (!enabledTabs.includes(activeTab)) {
-        setActiveTab(enabledTabs[0] || "announcements");
-      }
+      fetchGroupData(groupId);
     }
-  }, [activeGroup?.id, currentUser]);
 
-  // סנכרון משימות בזמן אמת כדי שמונה המשימות האישיות יתעדכן מיידית
+    loadGroupMembers(groupId);
+    fetchNotifications(groupId);
+
+    const rawEnabledTabs =
+      activeGroup.enabled_tabs || ALL_TABS_CONFIG.map((tab) => tab.id);
+    const enabledTabs =
+      activeGroup.type === "kindergarten"
+        ? rawEnabledTabs
+        : rawEnabledTabs.filter((id) => id !== "attendance");
+    setActiveTab((prevTab) =>
+      enabledTabs.includes(prevTab)
+        ? prevTab
+        : enabledTabs[0] || "announcements",
+    );
+  }, [activeGroup?.id, session?.user?.id]);
+
   useEffect(() => {
     if (!activeGroup?.id) return;
 
@@ -1038,18 +1062,22 @@ export default function App() {
           filter: `group_id=eq.${activeGroup.id}`,
         },
         (payload) => {
-          if (payload.eventType === "INSERT") {
+          if (payload.eventType === "INSERT" && payload.new?.id) {
             setTasks((prev) =>
-              prev.some((t) => t.id === payload.new.id)
+              prev.some((taskItem) => taskItem.id === payload.new.id)
                 ? prev
                 : [payload.new, ...prev],
             );
-          } else if (payload.eventType === "UPDATE") {
+          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
             setTasks((prev) =>
-              prev.map((t) => (t.id === payload.new.id ? payload.new : t)),
+              prev.map((taskItem) =>
+                taskItem.id === payload.new.id ? payload.new : taskItem,
+              ),
             );
-          } else if (payload.eventType === "DELETE") {
-            setTasks((prev) => prev.filter((t) => t.id !== payload.old.id));
+          } else if (payload.eventType === "DELETE" && payload.old?.id) {
+            setTasks((prev) =>
+              prev.filter((taskItem) => taskItem.id !== payload.old.id),
+            );
           }
         },
       )
@@ -1061,15 +1089,29 @@ export default function App() {
   }, [activeGroup?.id]);
 
   useEffect(() => {
-    if (!currentUser) return;
+    const groupId = activeGroup?.id;
+    if (!groupId || !session?.user?.id) return;
+
     const channel = supabase
-      .channel("realtime-notifs")
+      .channel(`realtime-notifs-${groupId}`)
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "notifications" },
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `group_id=eq.${groupId}`,
+        },
         (payload) => {
-          if (payload.new.recipient_user === currentUser) {
-            setNotifications((prev) => [payload.new, ...prev]);
+          if (
+            payload.new.group_id === activeGroupIdRef.current &&
+            payload.new.recipient_user === currentUserRef.current
+          ) {
+            setNotifications((prev) =>
+              prev.some((n) => n.id === payload.new.id)
+                ? prev
+                : [payload.new, ...prev],
+            );
           }
         },
       )
@@ -1078,38 +1120,48 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentUser]);
+  }, [activeGroup?.id, session?.user?.id]);
 
-  async function fetchNotifications() {
+  async function fetchNotifications(groupId = activeGroupIdRef.current) {
+    const userLabel = currentUserRef.current;
+    if (!groupId || !userLabel) return;
     const { data } = await supabase
       .from("notifications")
       .select("*")
-      .eq("recipient_user", currentUser)
+      .eq("group_id", groupId)
+      .eq("recipient_user", userLabel)
       .order("created_at", { ascending: false })
       .limit(15);
-    setNotifications(data || []);
+    if (groupId === activeGroupIdRef.current) {
+      setNotifications(data || []);
+    }
   }
 
   async function sendTargetedNotification(recipient, message) {
-    if (!recipient || recipient === currentUser || !activeGroup) return;
+    const groupId = activeGroupIdRef.current;
+    const userLabel = currentUserRef.current;
+    if (!recipient || recipient === userLabel || !groupId) return;
     await supabase.from("notifications").insert({
-      group_id: activeGroup.id,
+      group_id: groupId,
       recipient_user: recipient,
-      actor_user: currentUser,
+      actor_user: userLabel,
       message,
     });
   }
 
   async function markAllNotifsRead() {
+    const groupId = activeGroupIdRef.current;
+    const userLabel = currentUserRef.current;
+    if (!groupId || !userLabel) return;
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     await supabase
       .from("notifications")
       .update({ is_read: true })
-      .eq("recipient_user", currentUser)
+      .eq("group_id", groupId)
+      .eq("recipient_user", userLabel)
       .eq("is_read", false);
   }
 
-  // --- Collections Handlers ---
   async function toggleCollectionPaid(col, unitName) {
     const paidList = col.paid_users || [];
     const existingEntry = paidList.find(
@@ -1164,11 +1216,11 @@ export default function App() {
     );
   }
 
-  // --- Calendar & Export Helpers ---
   function formatHebrewDate(dateStr, timeStr) {
     if (!dateStr) return "";
     const d = new Date(dateStr + "T00:00:00");
-    const formatted = d.toLocaleDateString("he-IL", {
+    const locale = lang === "en" ? "en-US" : "he-IL";
+    const formatted = d.toLocaleDateString(locale, {
       weekday: "short",
       day: "numeric",
       month: "short",
@@ -1183,7 +1235,6 @@ export default function App() {
 
     let datesParam = "";
     if (isMultiDay) {
-      // ב-Google Calendar אירוע כל-היום מסתיים ביום שאחרי תאריך הסיום (exclusive)
       const endPlusOne = new Date(`${ev.end_date}T00:00:00`);
       endPlusOne.setDate(endPlusOne.getDate() + 1);
       const cleanEnd = endPlusOne.toISOString().split("T")[0].replace(/-/g, "");
@@ -1205,6 +1256,7 @@ export default function App() {
     });
     return `https://calendar.google.com/calendar/render?${params.toString()}`;
   }
+
   function downloadIcsFile(ev) {
     const baseDate = ev.event_date || new Date().toISOString().split("T")[0];
     const cleanStart = baseDate.replace(/-/g, "");
@@ -1259,34 +1311,6 @@ export default function App() {
     URL.revokeObjectURL(url);
   }
 
-  function buildMonthDays(monthDate) {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-    const firstDayWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-    const cells = [];
-    for (let i = 0; i < firstDayWeekday; i++) {
-      cells.push(null);
-    }
-    for (let day = 1; day <= daysInMonth; day++) {
-      const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      cells.push({ day, iso });
-    }
-    return cells;
-  }
-
-  // --- TTL & 30-Day Extension Helpers ---
-  function isItemExpired(item) {
-    if (!item.expires_at) return false;
-    return new Date(item.expires_at) < new Date();
-  }
-
-  function filterByExpiration(list) {
-    if (showExpired) return list;
-    return list.filter((item) => !isItemExpired(item));
-  }
-
   function getFutureDateString(days) {
     const d = new Date();
     d.setDate(d.getDate() + days);
@@ -1301,16 +1325,8 @@ export default function App() {
     setFormExpiresAt(getFutureDateString(days));
   }
 
-  // --- Groups ---
   function generateInviteCode() {
     return "QG-" + Math.random().toString(36).substring(2, 8).toUpperCase();
-  }
-
-  function handleGroupTypeChange(newType) {
-    setGroupType(newType);
-    if (!editingGroup) {
-      setGroupEnabledTabs(ALL_TABS_CONFIG.map((t) => t.id));
-    }
   }
 
   function openNewGroupModal() {
@@ -1318,7 +1334,7 @@ export default function App() {
     setGroupName("");
     setGroupType("building");
     setGroupSubtitle("");
-    setGroupEnabledTabs(ALL_TABS_CONFIG.map((t) => t.id));
+    setGroupEnabledTabs(getDefaultTabsForGroupType("building"));
     setShowGroupModal(true);
   }
 
@@ -1329,7 +1345,7 @@ export default function App() {
     setGroupType(activeGroup.type || "building");
     setGroupSubtitle(activeGroup.subtitle || "");
     setGroupEnabledTabs(
-      activeGroup.enabled_tabs || ALL_TABS_CONFIG.map((t) => t.id),
+      activeGroup.enabled_tabs || ALL_TABS_CONFIG.map((tab) => tab.id),
     );
     setShowGroupModal(true);
   }
@@ -1340,7 +1356,7 @@ export default function App() {
 
     const tabsToSave = Array.isArray(groupEnabledTabs)
       ? groupEnabledTabs
-      : ALL_TABS_CONFIG.map((t) => t.id);
+      : ALL_TABS_CONFIG.map((tab) => tab.id);
 
     if (editingGroup) {
       const { data, error } = await supabase
@@ -1360,9 +1376,7 @@ export default function App() {
       }
 
       if (!data || data.length === 0) {
-        alert(
-          "אזהרה: הפעולה הצליחה אך לא נמצאה שורה לעדכון ב-DB. בדוק את ה-ID של הקבוצה.",
-        );
+        alert("אזהרה: הפעולה הצליחה אך לא נמצאה שורה לעדכון ב-DB.");
         return;
       }
 
@@ -1428,11 +1442,12 @@ export default function App() {
     setActiveGroup(remaining[0] || null);
   }
 
-  // --- Items & Checklist Management ---
   function openCreateItemModal(overrideDateOrData = null) {
     setEditingItem(null);
+    setIsRecurringCollection(false);
+    setRecurringMonthsCount(activeGroup?.type === "kindergarten" ? "10" : "3");
+    setRecurringBillingDay("1");
 
-    // זיהוי חכם: האם הועבר אובייקט נתונים מההוספה המהירה או מחרוזת תאריך
     let initialTitle = "";
     let initialCategory = "";
     let overrideDate = null;
@@ -1469,7 +1484,11 @@ export default function App() {
       setFormCategory(initialCategory || "");
       setQuickExpiryDays(7);
       setFormChecklist([]);
-    } else if (activeTab === "exchange" || activeTab === "recommendations") {
+    } else if (
+      activeTab === "exchange" ||
+      activeTab === "supplies" ||
+      activeTab === "recommendations"
+    ) {
       setFormCategory(initialCategory || "");
       setQuickExpiryDays(30);
       setFormChecklist([]);
@@ -1516,7 +1535,6 @@ export default function App() {
       setExchangeItems((prev) => [...data, ...prev]);
       alert(`נוספו בהצלחה ${data.length} פריטים לרשימת הקניות! 🛒`);
     } else if (error) {
-      console.error("Batch insert error:", error);
       alert("שגיאה בהוספת פריטי הערכה: " + error.message);
     }
   }
@@ -1531,7 +1549,7 @@ export default function App() {
     if (activeTab === "announcements") {
       setFormCategory(item.role || "");
       setFormDesc(item.content || "");
-    } else if (activeTab === "exchange") {
+    } else if (activeTab === "exchange" || activeTab === "supplies") {
       setFormCategory(item.category || "");
       setFormDesc(item.condition || "");
     } else if (activeTab === "events") {
@@ -1603,10 +1621,18 @@ export default function App() {
             savedItemData = data;
           }
         }
-      } else if (activeTab === "exchange") {
-        const defaultCat = activeGroup.type === "family" ? "סופר" : "כללי";
-        const defaultDesc =
-          activeGroup.type === "family" ? formDesc || "יחידה 1" : "מצב מצוין";
+      } else if (activeTab === "exchange" || activeTab === "supplies") {
+        const isSuppliesTab = activeTab === "supplies";
+        const defaultCat = isSuppliesTab
+          ? "הצטיידות גן"
+          : activeGroup.type === "family"
+            ? "סופר"
+            : "כללי";
+        const defaultDesc = isSuppliesTab
+          ? formDesc || "הצטיידות"
+          : activeGroup.type === "family"
+            ? formDesc || "יחידה 1"
+            : formDesc || "מצב מצוין";
         const payload = {
           title: formTitle,
           category: formCategory || defaultCat,
@@ -1631,7 +1657,7 @@ export default function App() {
               group_id: activeGroup.id,
               owner_name: currentUser,
               status: "AVAILABLE",
-              emoji: labels.exchangeEmoji,
+              emoji: isSuppliesTab ? "🛒" : labels.exchangeEmoji,
             })
             .select()
             .single();
@@ -1763,13 +1789,15 @@ export default function App() {
             ? formExtra.trim()
             : `https://${formExtra.trim()}`
           : null;
-        const payload = {
-          title: formTitle,
-          amount: parseFloat(formCategory) || 0,
-          payment_link: cleanLink,
-          due_date: formExpiresAt || null,
-        };
+        const numericAmount = parseFloat(formCategory) || 0;
+
         if (editingItem) {
+          const payload = {
+            title: formTitle.trim(),
+            amount: numericAmount,
+            payment_link: cleanLink,
+            due_date: formExpiresAt || null,
+          };
           setCollections((prev) =>
             prev.map((c) =>
               c.id === editingItem.id ? { ...c, ...payload } : c,
@@ -1779,15 +1807,93 @@ export default function App() {
             .from("collections")
             .update(payload)
             .eq("id", editingItem.id);
+        } else if (isRecurringCollection) {
+          const monthsCount = Math.min(
+            24,
+            Math.max(2, parseInt(recurringMonthsCount, 10) || 10),
+          );
+          const billingDay = Math.min(
+            28,
+            Math.max(1, parseInt(recurringBillingDay, 10) || 1),
+          );
+          const baseDate = formExpiresAt
+            ? new Date(`${formExpiresAt}T00:00:00`)
+            : new Date();
+          const startDueDate = `${baseDate.getFullYear()}-${String(
+            baseDate.getMonth() + 1,
+          ).padStart(2, "0")}-${String(billingDay).padStart(2, "0")}`;
+
+          const seriesId =
+            typeof crypto !== "undefined" && crypto.randomUUID
+              ? crypto.randomUUID()
+              : `series-${Date.now()}`;
+
+          const rowsWithSeries = Array.from(
+            { length: monthsCount },
+            (_, idx) => {
+              const installmentNum = idx + 1;
+              const monthDueDate = addMonthsKeepDay(startDueDate, idx);
+              return {
+                group_id: activeGroup.id,
+                creator: currentUser,
+                title: `${formTitle.trim()} (${installmentNum}/${monthsCount})`,
+                amount: numericAmount,
+                payment_link: cleanLink,
+                due_date: monthDueDate,
+                paid_users: [],
+                series_id: seriesId,
+                installment_number: installmentNum,
+                total_installments: monthsCount,
+              };
+            },
+          );
+
+          let { data, error } = await supabase
+            .from("collections")
+            .insert(rowsWithSeries)
+            .select();
+
+          if (
+            error &&
+            /series_id|installment_number|total_installments/i.test(
+              error.message,
+            )
+          ) {
+            const fallbackRows = rowsWithSeries.map(
+              ({
+                series_id,
+                installment_number,
+                total_installments,
+                ...rest
+              }) => rest,
+            );
+            const retryRes = await supabase
+              .from("collections")
+              .insert(fallbackRows)
+              .select();
+            data = retryRes.data;
+            error = retryRes.error;
+          }
+
+          if (error) {
+            alert("שגיאה ביצירת סדרת הגבייה: " + error.message);
+          } else if (data && data.length > 0) {
+            setCollections((prev) => [...data.reverse(), ...prev]);
+            savedItemData = data[0];
+          }
         } else {
+          const payload = {
+            group_id: activeGroup.id,
+            title: formTitle.trim(),
+            amount: numericAmount,
+            payment_link: cleanLink,
+            due_date: formExpiresAt || null,
+            creator: currentUser,
+            paid_users: [],
+          };
           const { data } = await supabase
             .from("collections")
-            .insert({
-              ...payload,
-              group_id: activeGroup.id,
-              creator: currentUser,
-              paid_users: [],
-            })
+            .insert(payload)
             .select()
             .single();
           if (data) {
@@ -1815,7 +1921,11 @@ export default function App() {
         } else {
           const { data } = await supabase
             .from("contacts")
-            .insert({ ...payload, group_id: activeGroup.id })
+            .insert({
+              ...payload,
+              group_id: activeGroup.id,
+              creator: currentUser,
+            })
             .select()
             .single();
           if (data) setContacts((prev) => [...prev, data]);
@@ -1868,7 +1978,6 @@ export default function App() {
     await supabase.from(table).delete().eq("id", id);
   }
 
-  // --- Inline Checklist Add/Remove ---
   async function addInlineChecklistItem(event) {
     const text = (inlineItemInputs[event.id] || "").trim();
     if (!text) return;
@@ -1900,7 +2009,6 @@ export default function App() {
       .eq("id", event.id);
   }
 
-  // --- Interactions ---
   async function handleVotePoll(poll, optionId) {
     const options = poll.options || [];
     const baseName = profile?.display_name || currentUser;
@@ -1912,22 +2020,19 @@ export default function App() {
       const updatedOptions = options.map((opt, idx) => {
         const currentId = opt.id !== undefined ? opt.id : idx;
         const currentVotes = Array.isArray(opt.votes) ? opt.votes : [];
-
-        // בדיקה האם המשתמש כבר הצביע באופציה הזו (לפי השם הבסיסי)
         const alreadyVotedThis = currentVotes.some((u) => u.includes(baseName));
 
         if (currentId === optionId) {
           return {
             ...opt,
             votes: alreadyVotedThis
-              ? currentVotes.filter((u) => !u.includes(baseName)) // הסרה אם לחץ שוב לבטל
+              ? currentVotes.filter((u) => !u.includes(baseName))
               : [
                   ...currentVotes.filter((u) => !u.includes(baseName)),
                   currentUser,
-                ], // הוספת המעודכן
+                ],
           };
         }
-        // הסרת המשתמש מכל שאר האפשרויות בסקר
         return {
           ...opt,
           votes: currentVotes.filter((u) => !u.includes(baseName)),
@@ -1944,7 +2049,6 @@ export default function App() {
         .update({ options: updatedOptions })
         .eq("id", poll.id);
     } else {
-      // טיפול במבנה הישן (votesMap) אם קיים במסד הנתונים
       const votesMap = { ...(poll.votes || {}) };
       let alreadyVotedKey = null;
 
@@ -1979,7 +2083,6 @@ export default function App() {
 
     const myBase = getBaseName(currentUser);
 
-    // מסיר כל מופע קודם של המשתמש (גם עם כינוי/תגית ישנה) מכל הרשימות
     const cleanGoing = (ev.rsvps?.going || []).filter(
       (name) => getBaseName(name) !== myBase,
     );
@@ -1990,7 +2093,6 @@ export default function App() {
       (name) => getBaseName(name) !== myBase,
     );
 
-    // מוסיף מחדש רק אם הסטטוס הוא הגעה או אולי (אם ביטול - פשוט נשאר מוסר)
     const updatedRsvps = {
       going: status === "going" ? [...cleanGoing, currentUser] : cleanGoing,
       maybe: status === "maybe" ? [...cleanMaybe, currentUser] : cleanMaybe,
@@ -1998,14 +2100,18 @@ export default function App() {
         status === "declined" ? [...cleanDeclined, currentUser] : cleanDeclined,
     };
 
+    const targetGroupId = activeGroupIdRef.current;
+    if (!targetGroupId) return;
+
     const { data, error } = await supabase
       .from("events")
       .update({ rsvps: updatedRsvps })
       .eq("id", ev.id)
+      .eq("group_id", targetGroupId)
       .select()
       .single();
 
-    if (!error && data) {
+    if (!error && data && activeGroupIdRef.current === targetGroupId) {
       setEvents((prev) =>
         prev.map((item) => (item.id === ev.id ? data : item)),
       );
@@ -2064,7 +2170,7 @@ export default function App() {
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-500">
-        טוען מערכת...
+        {t("common.loadingSystem")}
       </div>
     );
   }
@@ -2072,21 +2178,33 @@ export default function App() {
   if (!session) {
     return (
       <div
-        dir="rtl"
+        dir={isRTL ? "rtl" : "ltr"}
         className="min-h-screen bg-slate-100 flex items-center justify-center p-4 font-sans"
       >
         <div className="w-full max-w-sm bg-white p-6 rounded-3xl shadow-xl border border-slate-200 space-y-4">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={toggleLang}
+              title={t("langToggleTitle")}
+              className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 transition"
+            >
+              <Languages size={13} />
+              {t("langToggleShort")}
+            </button>
+          </div>
+
           <div className="text-center space-y-1">
             <div className="w-12 h-12 bg-indigo-600 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md">
               <Lock size={22} />
             </div>
             <h1 className="text-xl font-bold text-slate-800 pt-2">
-              קבוצות שקטות 🔕
+              {t("appName")}
             </h1>
             <p className="text-xs text-slate-500">
               {authMode === "forgot"
-                ? "הזן את כתובת המייל שלך ונשלח לך קישור לאיפוס סיסמה"
-                : "קהילה חכמה ללא חפירות וללא חשיפת מספר טלפון"}
+                ? t("auth.forgotSubtitle")
+                : t("auth.subtitle")}
             </p>
           </div>
 
@@ -2108,14 +2226,14 @@ export default function App() {
                 <input
                   type="text"
                   required
-                  placeholder="השם שלך (למשל: ליאור)"
+                  placeholder={t("auth.namePlaceholder")}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm"
                 />
                 <input
                   type="text"
-                  placeholder="שיוך בקבוצה (למשל: דירה 8 / אבא / משפחת משיח)"
+                  placeholder={t("auth.badgePlaceholder")}
                   value={roleBadge}
                   onChange={(e) => setRoleBadge(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm"
@@ -2125,7 +2243,7 @@ export default function App() {
             <input
               type="email"
               required
-              placeholder="אימייל"
+              placeholder={t("auth.emailPlaceholder")}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full border p-2.5 rounded-xl text-sm"
@@ -2135,7 +2253,7 @@ export default function App() {
                 type="password"
                 required
                 minLength={6}
-                placeholder="סיסמה (לפחות 6 תווים)"
+                placeholder={t("auth.passwordPlaceholder")}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full border p-2.5 rounded-xl text-sm"
@@ -2143,7 +2261,7 @@ export default function App() {
             )}
 
             {authMode === "login" && (
-              <div className="text-left">
+              <div className={isRTL ? "text-left" : "text-right"}>
                 <button
                   type="button"
                   onClick={() => {
@@ -2153,12 +2271,11 @@ export default function App() {
                   }}
                   className="text-[11px] text-slate-500 hover:text-indigo-600"
                 >
-                  שכחתי סיסמה?
+                  {t("auth.forgotPassword")}
                 </button>
               </div>
             )}
 
-            {/* כפתור ההתחברות המהירה עם Google */}
             {authMode !== "forgot" && (
               <>
                 <button
@@ -2184,13 +2301,13 @@ export default function App() {
                       d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.23 0 3.17 2.68 1.18 6.6l4.09 3.15c.95-2.85 3.6-4.96 6.73-4.96z"
                     />
                   </svg>
-                  התחבר באמצעות Google
+                  {t("auth.googleLogin")}
                 </button>
 
                 <div className="flex items-center my-2">
                   <div className="grow border-t border-slate-200"></div>
                   <span className="px-3 text-xs text-slate-400">
-                    או באמצעות אימייל
+                    {t("auth.orEmail")}
                   </span>
                   <div className="grow border-t border-slate-200"></div>
                 </div>
@@ -2201,9 +2318,9 @@ export default function App() {
               type="submit"
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl text-sm font-bold shadow-sm transition"
             >
-              {authMode === "signup" && "צור חשבון והיכנס"}
-              {authMode === "login" && "התחבר"}
-              {authMode === "forgot" && "שלח קישור לאיפוס סיסמה"}
+              {authMode === "signup" && t("auth.signupSubmit")}
+              {authMode === "login" && t("auth.loginSubmit")}
+              {authMode === "forgot" && t("auth.forgotSubmit")}
             </button>
           </form>
 
@@ -2218,7 +2335,7 @@ export default function App() {
                 }}
                 className="text-xs text-indigo-600 font-semibold hover:underline"
               >
-                משתמש חדש? לחץ כאן להרשמה מהירה
+                {t("auth.switchToSignup")}
               </button>
             ) : (
               <button
@@ -2230,7 +2347,7 @@ export default function App() {
                 }}
                 className="text-xs text-indigo-600 font-semibold hover:underline"
               >
-                חזרה למסך התחברות
+                {t("auth.switchToLogin")}
               </button>
             )}
           </div>
@@ -2240,20 +2357,6 @@ export default function App() {
   }
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
-
-  const visibleEvents = filterByExpiration(events);
-  const eventsCountByDate = visibleEvents.reduce((acc, ev) => {
-    if (ev.event_date) {
-      acc[ev.event_date] = (acc[ev.event_date] || 0) + 1;
-    }
-    return acc;
-  }, {});
-
-  const todayIso = new Date().toISOString().split("T")[0];
-  const monthDays = buildMonthDays(calendarMonth);
-  const displayedEvents = selectedDateFilter
-    ? visibleEvents.filter((ev) => ev.event_date === selectedDateFilter)
-    : visibleEvents;
 
   const totalMembersCount =
     groupMembersList.length > 0
@@ -2265,18 +2368,32 @@ export default function App() {
     if (typeof tabs === "string") {
       try {
         tabs = JSON.parse(tabs);
-      } catch (e) {
+      } catch {
         tabs = null;
       }
     }
-    return Array.isArray(tabs) && tabs.length > 0
-      ? tabs
-      : ALL_TABS_CONFIG.map((t) => t.id);
+    const resolvedTabs =
+      Array.isArray(tabs) && tabs.length > 0
+        ? tabs
+        : ALL_TABS_CONFIG.map((tab) => tab.id);
+    return activeGroup?.type === "kindergarten"
+      ? resolvedTabs
+      : resolvedTabs.filter((id) => id !== "attendance");
   })();
+
+  const isSuppliesActiveTab = activeTab === "supplies";
+  const isShoppingMode = isSuppliesActiveTab || activeGroup?.type === "family";
+
+  const exchangeOnlyItems = exchangeItems.filter(
+    (item) => (item.category || "").trim() !== "הצטיידות גן",
+  );
+  const suppliesOnlyItems = exchangeItems.filter(
+    (item) => (item.category || "").trim() === "הצטיידות גן",
+  );
 
   return (
     <div
-      dir="rtl"
+      dir={isRTL ? "rtl" : "ltr"}
       className="min-h-screen bg-slate-100 flex justify-center font-sans"
     >
       <div className="w-full max-w-md bg-slate-50 min-h-screen shadow-xl flex flex-col justify-between border-x border-slate-200 relative">
@@ -2284,29 +2401,39 @@ export default function App() {
           {/* Header */}
           <header className="bg-indigo-600 text-white p-4 shadow-md sticky top-0 z-20">
             <div className="flex justify-between items-center mb-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   onClick={openProfileModal}
-                  className="bg-indigo-700/80 hover:bg-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border border-indigo-400/30 transition"
-                  title="לחץ לעריכת השם והשיוך שלך בקבוצה"
+                  className="bg-indigo-700/80 hover:bg-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border border-indigo-400/30 transition truncate"
                 >
-                  <UserCog size={13} /> {currentUser}
+                  <UserCog size={13} className="shrink-0" />{" "}
+                  <span className="truncate">{currentUser}</span>
                 </button>
                 {activeGroup && (
                   <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                    className={`text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0 ${
                       isGroupAdmin
                         ? "bg-amber-400 text-slate-900 font-bold"
                         : "bg-indigo-700/50 text-indigo-200"
                     }`}
                   >
-                    <ShieldCheck size={10} /> {isGroupAdmin ? "מנהל" : "חבר"}
+                    <ShieldCheck size={10} />{" "}
+                    {isGroupAdmin ? t("common.admin") : t("common.member")}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1">
-                {/* Notifications Bell */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleLang}
+                  title={t("langToggleTitle")}
+                  className="text-[11px] bg-white/15 hover:bg-white/25 px-2 py-1 rounded-lg font-bold transition flex items-center gap-1"
+                >
+                  <Languages size={12} />
+                  {t("langToggleShort")}
+                </button>
+
                 <div className="relative">
                   <button
                     onClick={() => {
@@ -2325,21 +2452,23 @@ export default function App() {
                   </button>
 
                   {showNotifDropdown && (
-                    <div className="absolute left-0 mt-2 w-72 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50">
+                    <div
+                      className={`absolute ${isRTL ? "left-0" : "right-0"} mt-2 w-72 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50`}
+                    >
                       <div className="flex justify-between items-center border-b pb-2 mb-2">
                         <span className="font-bold text-xs text-slate-700">
-                          🔔 התראות עבורך
+                          {t("notifications.title")}
                         </span>
                         <button
                           onClick={() => setShowNotifDropdown(false)}
                           className="text-xs text-slate-400"
                         >
-                          סגור
+                          {t("common.close")}
                         </button>
                       </div>
                       {notifications.length === 0 ? (
                         <p className="text-xs text-slate-400 py-4 text-center">
-                          אין התראות חדשות. שקט תעשייתי! 🧘‍♂️
+                          {t("notifications.empty")}
                         </p>
                       ) : (
                         <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -2353,7 +2482,7 @@ export default function App() {
                               </p>
                               <span className="text-[10px] text-slate-400">
                                 {new Date(n.created_at).toLocaleTimeString(
-                                  "he-IL",
+                                  lang === "en" ? "en-US" : "he-IL",
                                   { hour: "2-digit", minute: "2-digit" },
                                 )}
                               </span>
@@ -2372,34 +2501,33 @@ export default function App() {
                   }}
                   className="text-xs bg-emerald-500/90 hover:bg-emerald-500 text-white px-2 py-1 rounded-lg flex items-center gap-1 font-bold transition"
                 >
-                  <UserPlus size={13} /> הצטרף
+                  <UserPlus size={13} /> {t("common.join")}
                 </button>
 
                 <button
                   onClick={openNewGroupModal}
                   className="text-xs bg-white/15 hover:bg-white/25 px-2 py-1 rounded-lg flex items-center gap-1 font-medium transition"
                 >
-                  <FolderPlus size={13} /> חדש
+                  <FolderPlus size={13} /> {t("common.new")}
                 </button>
 
                 <button
                   onClick={handleLogout}
                   className="p-1.5 hover:bg-indigo-500 rounded-lg text-indigo-200 hover:text-white"
-                  title="התנתק"
+                  title={t("common.logout")}
                 >
                   <LogOut size={15} />
                 </button>
               </div>
             </div>
 
-            {/* Groups Selector */}
             {groups.length > 0 && (
               <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
                 {groups.map((g) => (
                   <button
                     key={g.id}
                     onClick={() => setActiveGroup(g)}
-                    className={`min-w-35 flex-1 py-2 px-3 rounded-xl text-right transition border ${
+                    className={`min-w-35 flex-1 py-2 px-3 rounded-xl ${isRTL ? "text-right" : "text-left"} transition border ${
                       activeGroup?.id === g.id
                         ? "bg-white text-indigo-900 font-bold border-white shadow-sm"
                         : "bg-indigo-700/50 text-indigo-100 border-indigo-500/40 hover:bg-indigo-700"
@@ -2414,154 +2542,150 @@ export default function App() {
               </div>
             )}
 
-            {/* Invite Code, Members List & Admin Bar */}
             {activeGroup && (
-              <div className="mt-2.5 pt-2 border-t border-indigo-500/40 flex justify-between items-center text-xs">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <button
-                    onClick={copyInviteCode}
-                    className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition"
-                    title="העתק קוד הזמנה"
-                  >
-                    <KeyRound size={11} className="text-amber-300" />
-                    <span className="font-mono font-bold">
-                      {activeGroup.invite_code}
-                    </span>
-                    <Copy size={10} className="opacity-75" />
-                    {copiedCode && (
-                      <span className="text-emerald-300 font-bold text-[10px]">
-                        הועתק!
+              <div className="mt-2.5 pt-2 border-t border-indigo-500/40 space-y-2 text-xs">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      onClick={copyInviteCode}
+                      className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition"
+                    >
+                      <KeyRound size={11} className="text-amber-300" />
+                      <span className="font-mono font-bold">
+                        {activeGroup.invite_code}
                       </span>
-                    )}
-                  </button>
+                      <Copy size={10} className="opacity-75" />
+                      {copiedCode && (
+                        <span className="text-emerald-300 font-bold text-[10px]">
+                          {t("common.copied")}
+                        </span>
+                      )}
+                    </button>
 
-                  <button
-                    onClick={shareInviteWhatsApp}
-                    className="flex items-center gap-1 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 px-2 py-1 rounded-lg transition"
-                    title="שתף קישור הזמנה בוואטסאפ"
-                  >
-                    <Share2 size={11} /> שתף
-                  </button>
+                    <button
+                      onClick={shareInviteWhatsApp}
+                      className="flex items-center gap-1 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 px-2 py-1 rounded-lg transition"
+                    >
+                      <Share2 size={11} /> {t("common.share")}
+                    </button>
 
-                  <button
-                    onClick={openGroupMembersModal}
-                    className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition"
-                    title="צפה בחברי הקבוצה"
-                  >
-                    <Users size={11} className="text-indigo-200" /> חברים (
-                    {totalMembersCount})
-                  </button>
+                    <button
+                      onClick={openGroupMembersModal}
+                      className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition"
+                    >
+                      <Users size={11} className="text-indigo-200" />{" "}
+                      {t("common.members", { count: totalMembersCount })}
+                    </button>
+                  </div>
+
+                  {isGroupAdmin && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={openEditGroupModal}
+                        className="p-1 hover:bg-indigo-500 rounded-lg"
+                      >
+                        <Settings2 size={13} />
+                      </button>
+                      <button
+                        onClick={handleDeleteGroup}
+                        className="p-1 hover:bg-rose-500/80 rounded-lg"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {isGroupAdmin && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={openEditGroupModal}
-                      className="p-1 hover:bg-indigo-500 rounded-lg"
-                      title="ערוך הגדרות קבוצה ולשוניות"
-                    >
-                      <Settings2 size={13} />
-                    </button>
-                    <button
-                      onClick={handleDeleteGroup}
-                      className="p-1 hover:bg-rose-500/80 rounded-lg"
-                      title="מחק קבוצה"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                )}
+                {/* Executive KPI Bar */}
+                <div className="grid grid-cols-4 gap-2 pt-1">
+                  <div
+                    onClick={() =>
+                      setActiveTab(
+                        activeGroupEnabledTabs.includes("supplies")
+                          ? "supplies"
+                          : "exchange",
+                      )
+                    }
+                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-indigo-300 transition"
+                  >
+                    <div className="text-[10px] text-slate-400 font-bold">
+                      {activeGroup?.type === "kindergarten"
+                        ? "🛒 הצטיידות"
+                        : t("kpi.shopping")}
+                    </div>
+                    <div className="text-base font-extrabold text-indigo-600 mt-0.5">
+                      {
+                        (activeGroup?.type === "kindergarten"
+                          ? suppliesOnlyItems
+                          : exchangeItems
+                        ).filter((item) => {
+                          const isExpired =
+                            item?.expires_at &&
+                            new Date(item.expires_at) < new Date();
+                          if (isExpired) return false;
 
-                {/* Executive KPI Bar (SAP Fiori Style Dashboard) */}
-                {activeGroup && (
-                  <div className="px-4 pt-3">
-                    <div className="grid grid-cols-4 gap-2">
-                      {/* קניות פתוחות */}
-                      <div
-                        onClick={() => setActiveTab("exchange")}
-                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-indigo-300 transition"
-                      >
-                        <div className="text-[10px] text-slate-400 font-bold">
-                          🛒 קניות
-                        </div>
-                        <div className="text-base font-extrabold text-indigo-600 mt-0.5">
-                          {
-                            exchangeItems.filter((item) => {
-                              // בדיקה האם הפריט פג תוקף
-                              const isExpired =
-                                item?.expires_at &&
-                                new Date(item.expires_at) < new Date();
-                              if (isExpired) return false;
-
-                              const status = (item.status || "").toLowerCase();
-                              const isTaken =
-                                status === "taken" ||
-                                status === "claimed" ||
-                                status === "reserved" ||
-                                status === "bought" ||
-                                Boolean(item.reserved_by) ||
-                                Boolean(item.claimed_by);
-                              return !isTaken;
-                            }).length
-                          }
-                        </div>
-                      </div>
-
-                      {/* אירועים קרובים */}
-                      <div
-                        onClick={() => setActiveTab("events")}
-                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-emerald-300 transition"
-                      >
-                        <div className="text-[10px] text-slate-400 font-bold">
-                          📅 אירועים
-                        </div>
-                        <div className="text-base font-extrabold text-emerald-600 mt-0.5">
-                          {events.length}
-                        </div>
-                      </div>
-
-                      {/* משימות פתוחות */}
-                      <div
-                        onClick={() => setActiveTab("tasks")}
-                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-amber-300 transition"
-                      >
-                        <div className="text-[10px] text-slate-400 font-bold">
-                          ✅ משימות
-                        </div>
-                        <div className="text-base font-extrabold text-amber-600 mt-0.5">
-                          {
-                            tasks.filter((t) => {
-                              const status = (t.status || "").toLowerCase();
-                              return (
-                                status !== "done" && status !== "completed"
-                              );
-                            }).length
-                          }
-                        </div>
-                      </div>
-
-                      {/* תחזוקה ונכסים */}
-                      <div
-                        onClick={() => setActiveTab("maintenance")}
-                        className="bg-white p-2.5 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-rose-300 transition"
-                      >
-                        <div className="text-[10px] text-slate-400 font-bold">
-                          🛠️ תחזוקה
-                        </div>
-                        <div className="text-base font-extrabold text-rose-600 mt-0.5">
-                          {assets.length}
-                        </div>
-                      </div>
+                          const status = (item.status || "").toLowerCase();
+                          const isTaken =
+                            status === "taken" ||
+                            status === "claimed" ||
+                            status === "reserved" ||
+                            status === "bought" ||
+                            Boolean(item.reserved_by) ||
+                            Boolean(item.claimed_by);
+                          return !isTaken;
+                        }).length
+                      }
                     </div>
                   </div>
-                )}
+
+                  <div
+                    onClick={() => setActiveTab("events")}
+                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-emerald-300 transition"
+                  >
+                    <div className="text-[10px] text-slate-400 font-bold">
+                      {t("kpi.events")}
+                    </div>
+                    <div className="text-base font-extrabold text-emerald-600 mt-0.5">
+                      {events.length}
+                    </div>
+                  </div>
+
+                  <div
+                    onClick={() => setActiveTab("tasks")}
+                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-amber-300 transition"
+                  >
+                    <div className="text-[10px] text-slate-400 font-bold">
+                      {t("kpi.tasks")}
+                    </div>
+                    <div className="text-base font-extrabold text-amber-600 mt-0.5">
+                      {
+                        tasks.filter((taskItem) => {
+                          const status = (taskItem.status || "").toLowerCase();
+                          return status !== "done" && status !== "completed";
+                        }).length
+                      }
+                    </div>
+                  </div>
+
+                  <div
+                    onClick={() => setActiveTab("maintenance")}
+                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-rose-300 transition"
+                  >
+                    <div className="text-[10px] text-slate-400 font-bold">
+                      {t("kpi.maintenance")}
+                    </div>
+                    <div className="text-base font-extrabold text-rose-600 mt-0.5">
+                      {assets.length}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </header>
 
           {loading ? (
             <div className="p-8 text-center py-20 text-slate-400 text-xs">
-              טוען את הנתונים שלך... ⏳
+              {t("common.loadingData")}
             </div>
           ) : !activeGroup ? (
             <div className="p-8 text-center space-y-4 mt-10">
@@ -2569,45 +2693,49 @@ export default function App() {
                 <Users size={30} />
               </div>
               <h2 className="text-lg font-bold text-slate-800">
-                עדיין אינך חבר באף קבוצה
+                {t("noGroup.title")}
               </h2>
               <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                הצטרף לקבוצה קיימת באמצעות קוד הזמנה שקיבלת, או פתח קבוצה שקטה
-                חדשה משלך.
+                {t("noGroup.desc")}
               </p>
               <div className="flex gap-2 justify-center pt-2">
                 <button
                   onClick={() => setShowJoinModal(true)}
                   className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
                 >
-                  <UserPlus size={15} /> הצטרף עם קוד
+                  <UserPlus size={15} /> {t("noGroup.joinWithCode")}
                 </button>
                 <button
                   onClick={openNewGroupModal}
                   className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
                 >
-                  <FolderPlus size={15} /> פתח קבוצה חדשה
+                  <FolderPlus size={15} /> {t("noGroup.createGroup")}
                 </button>
               </div>
             </div>
           ) : (
             <main className="p-4 space-y-3 pb-24">
               <div className="flex justify-between items-center">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="font-bold text-slate-800 text-base">
                     {activeTab === "announcements" && labels.announcementsTitle}
                     {activeTab === "exchange" && labels.exchangeTitle}
+                    {activeTab === "supplies" && "🛒 קניות והצטיידות צוות"}
                     {activeTab === "events" && labels.eventsTitle}
                     {activeTab === "recommendations" &&
                       labels.recommendationsTitle}
                     {activeTab === "polls" && labels.pollsTitle}
                     {activeTab === "collections" && labels.collectionsTitle}
                     {activeTab === "contacts" && labels.contactsTitle}
-                    {activeTab === "maintenance" && "🛠️ מעקב תחזוקה ונכסים"}
+                    {activeTab === "maintenance" && t("tabs.maintenanceTitle")}
+                    {activeTab === "attendance" &&
+                      activeGroup?.type === "kindergarten" &&
+                      "☀️ בוקר טוב בגן — נוכחות ואיסוף"}
                   </h2>
                   {[
                     "announcements",
                     "exchange",
+                    "supplies",
                     "events",
                     "polls",
                     "recommendations",
@@ -2621,13 +2749,25 @@ export default function App() {
                       }`}
                     >
                       <Archive size={11} />{" "}
-                      {showExpired ? "מציג ארכיון" : "ארכיון"}
+                      {showExpired
+                        ? t("common.showingArchive")
+                        : t("common.archive")}
+                    </button>
+                  )}
+
+                  {(activeTab === "events" ||
+                    activeTab === "announcements") && (
+                    <button
+                      type="button"
+                      onClick={() => setShowWeeklySummaryModal(true)}
+                      className="text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full font-bold flex items-center gap-1 transition"
+                    >
+                      <Share2 size={11} /> סיכום שבוע
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* 1. Announcements */}
               {activeTab === "announcements" && (
                 <AnnouncementsView
                   announcements={announcements}
@@ -2646,14 +2786,18 @@ export default function App() {
                 />
               )}
 
-              {/* 2. Exchange / Shopping */}
               {activeTab === "exchange" && (
                 <ExchangeView
-                  exchangeItems={exchangeItems}
+                  exchangeItems={
+                    activeGroup?.type === "kindergarten"
+                      ? exchangeOnlyItems
+                      : exchangeItems
+                  }
                   currentUser={currentUser}
                   canManage={canManage}
                   showExpired={showExpired}
                   groupId={activeGroup?.id}
+                  groupType={activeGroup?.type}
                   groupCode={activeGroup?.invite_code}
                   formatHebrewDate={formatHebrewDate}
                   openCreateItemModal={openCreateItemModal}
@@ -2662,10 +2806,43 @@ export default function App() {
                   toggleExchangeStatus={toggleExchangeStatus}
                   labels={labels}
                   onAddBatchItems={handleAddBatchExchangeItems}
+                  mode={
+                    activeGroup?.type === "family" ? "shopping" : "exchange"
+                  }
+                  showRecipes={activeGroup?.type === "family"}
                 />
               )}
 
-              {/* 3. Events & Calendar */}
+              {activeTab === "supplies" && (
+                <ExchangeView
+                  exchangeItems={suppliesOnlyItems}
+                  currentUser={currentUser}
+                  canManage={isStaffOrAdmin ? () => true : () => false}
+                  canAdd={isStaffOrAdmin}
+                  showExpired={showExpired}
+                  groupId={activeGroup?.id}
+                  groupType={activeGroup?.type}
+                  groupCode={activeGroup?.invite_code}
+                  formatHebrewDate={formatHebrewDate}
+                  openCreateItemModal={() =>
+                    openCreateItemModal({ category: "הצטיידות גן" })
+                  }
+                  openEditItemModal={openEditItemModal}
+                  handleDeleteItem={handleDeleteItem}
+                  toggleExchangeStatus={
+                    isStaffOrAdmin ? toggleExchangeStatus : null
+                  }
+                  labels={{
+                    ...labels,
+                    exchangeActionBtn: "נרכש ✅",
+                    exchangeUndoBtn: "החזר לרשימה",
+                  }}
+                  onAddBatchItems={handleAddBatchExchangeItems}
+                  mode="shopping"
+                  showRecipes={false}
+                />
+              )}
+
               {activeTab === "events" && (
                 <EventsView
                   events={events}
@@ -2694,7 +2871,7 @@ export default function App() {
                   }
                 />
               )}
-              {/* 4. Polls */}
+
               {activeTab === "polls" && (
                 <PollsView
                   polls={polls}
@@ -2712,7 +2889,6 @@ export default function App() {
                 />
               )}
 
-              {/* 5. Collections */}
               {activeTab === "collections" && (
                 <CollectionsView
                   collections={collections}
@@ -2733,7 +2909,6 @@ export default function App() {
                 />
               )}
 
-              {/* 6. Recommendations */}
               {activeTab === "recommendations" && (
                 <RecommendationsView
                   recommendations={recommendations}
@@ -2748,7 +2923,6 @@ export default function App() {
                 />
               )}
 
-              {/* 7. Contacts */}
               {activeTab === "contacts" && (
                 <ContactsView
                   contacts={contacts}
@@ -2761,7 +2935,6 @@ export default function App() {
                 />
               )}
 
-              {/* 8. Tasks */}
               {activeTab === "tasks" && (
                 <TasksView
                   activeGroup={activeGroup}
@@ -2772,7 +2945,6 @@ export default function App() {
                 />
               )}
 
-              {/* 9. Maintenance / Assets */}
               {activeTab === "maintenance" && (
                 <MaintenanceView
                   assets={assets}
@@ -2784,20 +2956,31 @@ export default function App() {
                   formatHebrewDate={formatHebrewDate}
                 />
               )}
+
+              {activeTab === "attendance" &&
+                activeGroup?.type === "kindergarten" && (
+                  <AttendanceView
+                    activeGroup={activeGroup}
+                    currentUser={currentUser}
+                    userUnitKey={userUnitKey}
+                    groupMembersList={groupMembersList}
+                    isStaffOrAdmin={isStaffOrAdmin}
+                  />
+                )}
             </main>
           )}
         </div>
 
-        {/* --- WhatsApp Share Prompt Banner --- */}
+        {/* WhatsApp Share Prompt Banner */}
         {sharePrompt && (
           <div
-            dir="rtl"
+            dir={isRTL ? "rtl" : "ltr"}
             className="fixed bottom-20 left-3 right-3 max-w-md mx-auto z-50 bg-emerald-600 text-white p-3.5 rounded-2xl shadow-xl border border-emerald-500 flex items-center justify-between gap-3"
           >
             <div className="text-xs space-y-0.5">
-              <p className="font-bold">נוצר בהצלחה! 🎉</p>
+              <p className="font-bold">{t("common.createdSuccess")}</p>
               <p className="text-emerald-100">
-                רוצה לשלוח התראה לקבוצה בוואטסאפ?
+                {t("common.shareWhatsAppPrompt")}
               </p>
             </div>
 
@@ -2813,14 +2996,13 @@ export default function App() {
                 }}
                 className="bg-white text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
               >
-                <Share2 size={14} /> שתף עכשיו
+                <Share2 size={14} /> {t("common.shareNow")}
               </button>
 
               <button
                 type="button"
                 onClick={() => setSharePrompt(null)}
                 className="p-1 text-emerald-200 hover:text-white"
-                title="סגור"
               >
                 <X size={16} />
               </button>
@@ -2834,8 +3016,8 @@ export default function App() {
             <div className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl">
               <div className="flex justify-between items-center border-b pb-2">
                 <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                  <Users size={18} className="text-indigo-600" /> חברי הקבוצה (
-                  {groupMembersList.length})
+                  <Users size={18} className="text-indigo-600" />{" "}
+                  {t("common.members", { count: groupMembersList.length })}
                 </h3>
                 <button
                   onClick={() => setShowMembersModal(false)}
@@ -2872,7 +3054,7 @@ export default function App() {
                             <span>{mName}</span>
                             {isSelf && (
                               <span className="text-[10px] text-indigo-600">
-                                (את/ה)
+                                {t("common.youSuffix")}
                               </span>
                             )}
                           </div>
@@ -2891,7 +3073,9 @@ export default function App() {
                                 : "bg-slate-200 text-slate-600"
                             }`}
                           >
-                            {m.role === "admin" ? "מנהל" : "חבר"}
+                            {m.role === "admin"
+                              ? t("common.admin")
+                              : t("common.member")}
                           </span>
 
                           {isGroupAdmin && !isSelf && (
@@ -2899,14 +3083,12 @@ export default function App() {
                               <button
                                 onClick={() => toggleMemberRole(m)}
                                 className="p-1 text-slate-400 hover:text-indigo-600"
-                                title="שנה הרשאה"
                               >
                                 <UserCheck size={14} />
                               </button>
                               <button
                                 onClick={() => removeMemberFromGroup(m)}
                                 className="p-1 text-slate-400 hover:text-rose-600"
-                                title="הסר מהקבוצה"
                               >
                                 <Trash2 size={14} />
                               </button>
@@ -2924,7 +3106,7 @@ export default function App() {
                 onClick={() => setShowMembersModal(false)}
                 className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-xl text-xs font-bold"
               >
-                סגור
+                {t("common.close")}
               </button>
             </div>
           </div>
@@ -2967,7 +3149,7 @@ export default function App() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  תפקיד / ייחוס בקבוצה זו (למשל: אבא / אמא / שוכר)
+                  תפקיד / ייחוס בקבוצה זו (למשל: אבא / אמא / שוכר / צוות)
                 </label>
                 <input
                   type="text"
@@ -2982,14 +3164,14 @@ export default function App() {
                   type="submit"
                   className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold"
                 >
-                  שמור שינויים
+                  {t("common.saveChanges")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowProfileModal(false)}
                   className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
-                  ביטול
+                  {t("common.cancel")}
                 </button>
               </div>
             </form>
@@ -3057,14 +3239,14 @@ export default function App() {
                   type="submit"
                   className="flex-1 bg-emerald-600 text-white py-2.5 rounded-xl text-sm font-bold"
                 >
-                  הצטרף
+                  {t("common.join")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowJoinModal(false)}
                   className="px-4 py-2.5 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
-                  ביטול
+                  {t("common.cancel")}
                 </button>
               </div>
             </form>
@@ -3167,14 +3349,14 @@ export default function App() {
                   type="submit"
                   className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold"
                 >
-                  שמור נכס
+                  {t("common.save")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowAssetModal(false)}
                   className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
-                  ביטול
+                  {t("common.cancel")}
                 </button>
               </div>
             </form>
@@ -3199,7 +3381,9 @@ export default function App() {
                       ? "אירוע חדש ביומן"
                       : activeTab === "collections"
                         ? "בקשת גבייה חדשה"
-                        : "הוספת פריט חדש"}
+                        : activeTab === "supplies"
+                          ? "פריט הצטיידות חדש"
+                          : "הוספת פריט חדש"}
               </h3>
 
               <div className="relative">
@@ -3211,19 +3395,21 @@ export default function App() {
                       ? labels.pollsQuestionPlaceholder
                       : activeTab === "exchange"
                         ? labels.exchangeItemPlaceholder
-                        : activeTab === "collections"
-                          ? "מטרת הגבייה (למשל: מתנת סוף שנה לגננת)"
-                          : activeTab === "contacts"
-                            ? "שם איש הקשר"
-                            : activeTab === "events"
-                              ? "שם האירוע / הטיול"
-                              : "כותרת"
+                        : activeTab === "supplies"
+                          ? "מה צריך לקנות לגן? (למשל: מגבונים, כוסות חד״פ)"
+                          : activeTab === "collections"
+                            ? "מטרת הגבייה (למשל: מתנת סוף שנה לגננת)"
+                            : activeTab === "contacts"
+                              ? "שם איש הקשר"
+                              : activeTab === "events"
+                                ? "שם האירוע / הטיול"
+                                : "כותרת"
                   }
                   value={formTitle}
                   onChange={(e) => {
                     const val = e.target.value;
                     setFormTitle(val);
-                    if (activeTab === "exchange") {
+                    if (isShoppingMode) {
                       searchRealProducts(val);
                     }
                   }}
@@ -3231,35 +3417,34 @@ export default function App() {
                   autoComplete="off"
                 />
 
-                {activeTab === "exchange" &&
-                  filteredCatalogSuggestions.length > 0 && (
-                    <div className="absolute top-full inset-x-0 bg-white border border-slate-200 rounded-xl shadow-lg mt-1 z-30 max-h-48 overflow-y-auto">
-                      {filteredCatalogSuggestions.map((prod, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => {
-                            setFormTitle(prod.name);
-                            const summary = prod.allOffers
-                              .slice(0, 3)
-                              .map((o) => `${o.chain}: ${o.price.toFixed(2)} ₪`)
-                              .join(" | ");
-                            setFormDesc(summary);
-                            setFilteredCatalogSuggestions([]);
-                          }}
-                          className="w-full text-right px-3 py-2 text-xs hover:bg-indigo-50 flex justify-between items-center border-b border-slate-100 last:border-none gap-2"
-                        >
-                          <span className="font-bold text-slate-800 truncate">
-                            {prod.name}
-                          </span>
-                          <span className="text-[11px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-md shrink-0">
-                            החל מ-{prod.cheapestPrice.toFixed(2)} ₪ (
-                            {prod.cheapestChain})
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                {isShoppingMode && filteredCatalogSuggestions.length > 0 && (
+                  <div className="absolute top-full inset-x-0 bg-white border border-slate-200 rounded-xl shadow-lg mt-1 z-30 max-h-48 overflow-y-auto">
+                    {filteredCatalogSuggestions.map((prod, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setFormTitle(prod.name);
+                          const summary = prod.allOffers
+                            .slice(0, 3)
+                            .map((o) => `${o.chain}: ${o.price.toFixed(2)} ₪`)
+                            .join(" | ");
+                          setFormDesc(summary);
+                          setFilteredCatalogSuggestions([]);
+                        }}
+                        className={`w-full ${isRTL ? "text-right" : "text-left"} px-3 py-2 text-xs hover:bg-indigo-50 flex justify-between items-center border-b border-slate-100 last:border-none gap-2`}
+                      >
+                        <span className="font-bold text-slate-800 truncate">
+                          {prod.name}
+                        </span>
+                        <span className="text-[11px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-md shrink-0">
+                          החל מ-{prod.cheapestPrice.toFixed(2)} ₪ (
+                          {prod.cheapestChain})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {activeTab === "collections" ? (
@@ -3287,7 +3472,7 @@ export default function App() {
                       placeholder="https://payboxapp.page.link/..."
                       value={formExtra}
                       onChange={(e) => setFormExtra(e.target.value)}
-                      className="w-full border p-2.5 rounded-xl text-sm mt-1 text-left"
+                      className="w-full border p-2.5 rounded-xl text-sm mt-1 text-start"
                       dir="ltr"
                     />
                   </div>
@@ -3302,6 +3487,97 @@ export default function App() {
                       className="w-full border p-2 rounded-xl text-xs mt-1"
                     />
                   </div>
+
+                  {!editingItem && (
+                    <div className="bg-indigo-50/70 p-3 rounded-xl border border-indigo-200 space-y-2.5">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-bold text-indigo-950 block">
+                            סדרה חודשית מחזורית (למשל שכר לימוד / חוגים)
+                          </span>
+                          <span className="text-[11px] text-indigo-700 block">
+                            יוצר אוטומטית תשלום חודשי לכל חודש מתאריך היעד
+                            הראשון
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={isRecurringCollection}
+                          onChange={(e) =>
+                            setIsRecurringCollection(e.target.checked)
+                          }
+                          className="w-4 h-4 accent-indigo-600 rounded shrink-0"
+                        />
+                      </label>
+
+                      {isRecurringCollection && (
+                        <div className="space-y-2 pt-1 border-t border-indigo-200/80">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-xs font-bold text-slate-700">
+                              מספר חודשים בסדרה:
+                            </label>
+                            <input
+                              type="number"
+                              min="2"
+                              max="24"
+                              value={recurringMonthsCount}
+                              onChange={(e) =>
+                                setRecurringMonthsCount(e.target.value)
+                              }
+                              className="w-24 border bg-white px-2.5 py-1.5 rounded-lg text-xs font-bold text-center"
+                            />
+                          </div>
+
+                          <div className="flex gap-1.5 flex-wrap">
+                            {[
+                              { label: "שנת גן (10 חודשים)", months: 10 },
+                              { label: "חצי שנה (6 חודשים)", months: 6 },
+                              { label: "רבעון (3 חודשים)", months: 3 },
+                            ].map((preset) => (
+                              <button
+                                key={preset.months}
+                                type="button"
+                                onClick={() =>
+                                  setRecurringMonthsCount(String(preset.months))
+                                }
+                                className={`text-[11px] px-2.5 py-1 rounded-lg border transition ${
+                                  Number(recurringMonthsCount) === preset.months
+                                    ? "bg-indigo-600 text-white border-indigo-600 font-bold"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="space-y-1.5 pt-1">
+                            <span className="text-xs font-bold text-slate-700 block">
+                              יום חיוב קבוע בחודש:
+                            </span>
+                            <div className="flex gap-1.5 flex-wrap">
+                              {[1, 10, 15].map((day) => (
+                                <button
+                                  key={day}
+                                  type="button"
+                                  onClick={() =>
+                                    setRecurringBillingDay(String(day))
+                                  }
+                                  className={`text-[11px] px-2.5 py-1 rounded-lg border transition ${
+                                    Number(recurringBillingDay) === day
+                                      ? "bg-indigo-600 text-white border-indigo-600 font-bold"
+                                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                                  }`}
+                                >
+                                  {day} לחודש
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               ) : activeTab === "polls" ? (
                 <div>
@@ -3444,43 +3720,46 @@ export default function App() {
                   <input
                     type="text"
                     list={
-                      activeTab === "exchange"
+                      activeTab === "exchange" && activeGroup?.type === "family"
                         ? "exchange-category-suggestions"
                         : undefined
                     }
                     placeholder={
                       activeTab === "announcements"
                         ? labels.announcementsRolePlaceholder
-                        : activeTab === "exchange"
-                          ? "מחלקה (חלב וביצים, פירות וירקות, מזווה... או הזנה חופשית)"
-                          : activeTab === "contacts"
-                            ? labels.contactsRolePlaceholder
-                            : "קטגוריה"
+                        : activeTab === "supplies"
+                          ? "קטגוריה (הצטיידות גן)"
+                          : activeTab === "exchange"
+                            ? labels.exchangeCatPlaceholder
+                            : activeTab === "contacts"
+                              ? labels.contactsRolePlaceholder
+                              : "קטגוריה"
                     }
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full border p-2.5 rounded-xl text-sm"
                     autoComplete="off"
                   />
-                  {activeTab === "exchange" && (
-                    <datalist id="exchange-category-suggestions">
-                      {Array.from(
-                        new Set([
-                          "כללי",
-                          "חלב וביצים",
-                          "פירות וירקות",
-                          "מזווה",
-                          "בשר ודגים",
-                          "ניקיון ופארם",
-                          ...exchangeItems
-                            .map((it) => it.category?.trim())
-                            .filter(Boolean),
-                        ]),
-                      ).map((cat) => (
-                        <option key={cat} value={cat} />
-                      ))}
-                    </datalist>
-                  )}
+                  {activeTab === "exchange" &&
+                    activeGroup?.type === "family" && (
+                      <datalist id="exchange-category-suggestions">
+                        {Array.from(
+                          new Set([
+                            "כללי",
+                            "חלב וביצים",
+                            "פירות וירקות",
+                            "מזווה",
+                            "בשר ודגים",
+                            "ניקיון ופארם",
+                            ...exchangeItems
+                              .map((it) => it.category?.trim())
+                              .filter(Boolean),
+                          ]),
+                        ).map((cat) => (
+                          <option key={cat} value={cat} />
+                        ))}
+                      </datalist>
+                    )}
                   {(activeTab === "recommendations" ||
                     activeTab === "contacts") && (
                     <input
@@ -3500,7 +3779,9 @@ export default function App() {
                     placeholder={
                       activeTab === "exchange"
                         ? labels.exchangeDescPlaceholder
-                        : "תיאור / הערות..."
+                        : activeTab === "supplies"
+                          ? "כמות / הערה (למשל: 4 חבילות)"
+                          : "תיאור / הערות..."
                     }
                     value={formDesc}
                     onChange={(e) => setFormDesc(e.target.value)}
@@ -3513,6 +3794,7 @@ export default function App() {
               {[
                 "announcements",
                 "exchange",
+                "supplies",
                 "events",
                 "polls",
                 "recommendations",
@@ -3565,14 +3847,14 @@ export default function App() {
                   disabled={isSaving}
                   className="flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white py-2 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2"
                 >
-                  {isSaving ? "שומר..." : "שמור"}
+                  {isSaving ? t("common.saving") : t("common.save")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowItemModal(false)}
                   className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
-                  ביטול
+                  {t("common.cancel")}
                 </button>
               </div>
             </form>
@@ -3645,25 +3927,31 @@ export default function App() {
               </div>
 
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
-                {ALL_TABS_CONFIG.filter((t) => !groupEnabledTabs.includes(t.id))
-                  .length > 0 && (
+                {ALL_TABS_CONFIG.filter(
+                  (tab) =>
+                    !groupEnabledTabs.includes(tab.id) &&
+                    (tab.id !== "attendance" || groupType === "kindergarten"),
+                ).length > 0 && (
                   <div className="pb-2.5 border-b border-slate-200">
                     <span className="text-[11px] font-bold text-indigo-700 block mb-1.5">
                       + הוסף לשוניות כבויות לקבוצה:
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {ALL_TABS_CONFIG.filter(
-                        (t) => !groupEnabledTabs.includes(t.id),
-                      ).map((t) => (
+                        (tab) =>
+                          !groupEnabledTabs.includes(tab.id) &&
+                          (tab.id !== "attendance" ||
+                            groupType === "kindergarten"),
+                      ).map((tab) => (
                         <button
-                          key={t.id}
+                          key={tab.id}
                           type="button"
                           onClick={() =>
-                            setGroupEnabledTabs([...groupEnabledTabs, t.id])
+                            setGroupEnabledTabs([...groupEnabledTabs, tab.id])
                           }
                           className="text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 transition"
                         >
-                          <Plus size={12} /> {t.label}
+                          <Plus size={12} /> {tab.label}
                         </button>
                       ))}
                     </div>
@@ -3676,17 +3964,19 @@ export default function App() {
 
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {groupEnabledTabs.map((tabId, index) => {
-                    const t = ALL_TABS_CONFIG.find((item) => item.id === tabId);
-                    if (!t) return null;
-                    const TabIcon = t.icon;
+                    const tabObj = ALL_TABS_CONFIG.find(
+                      (item) => item.id === tabId,
+                    );
+                    if (!tabObj) return null;
+                    const TabIcon = tabObj.icon;
                     return (
                       <div
-                        key={t.id}
+                        key={tabObj.id}
                         className="flex items-center justify-between text-xs text-slate-700 bg-white p-2 rounded-xl border border-slate-200 shadow-sm"
                       >
                         <span className="font-bold flex items-center gap-1.5">
                           <TabIcon size={14} className="text-indigo-600" />{" "}
-                          {t.label}
+                          {tabObj.label}
                         </span>
                         <div className="flex items-center gap-1">
                           <button
@@ -3700,7 +3990,6 @@ export default function App() {
                               setGroupEnabledTabs(newTabs);
                             }}
                             className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-30 transition font-bold"
-                            title="הזז קדימה"
                           >
                             ▲
                           </button>
@@ -3715,7 +4004,6 @@ export default function App() {
                               setGroupEnabledTabs(newTabs);
                             }}
                             className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-30 transition font-bold"
-                            title="הזז אחורה"
                           >
                             ▼
                           </button>
@@ -3729,11 +4017,12 @@ export default function App() {
                                 return;
                               }
                               setGroupEnabledTabs(
-                                groupEnabledTabs.filter((id) => id !== t.id),
+                                groupEnabledTabs.filter(
+                                  (id) => id !== tabObj.id,
+                                ),
                               );
                             }}
                             className="text-rose-500 hover:text-rose-700 p-1.5 hover:bg-rose-50 rounded-lg transition"
-                            title="הסתר לשונית"
                           >
                             <X size={14} />
                           </button>
@@ -3749,14 +4038,14 @@ export default function App() {
                   type="submit"
                   className="flex-1 bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-bold"
                 >
-                  שמור שינויים
+                  {t("common.saveChanges")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowGroupModal(false)}
                   className="px-4 py-2.5 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
-                  ביטול
+                  {t("common.cancel")}
                 </button>
               </div>
             </form>
@@ -3783,19 +4072,23 @@ export default function App() {
                   ? labels.announcementsNav
                   : tab.id === "exchange"
                     ? labels.exchangeNav
-                    : tab.id === "events"
-                      ? "יומן"
-                      : tab.id === "polls"
-                        ? labels.pollsNav
-                        : tab.id === "collections"
-                          ? "גבייה"
-                          : tab.id === "recommendations"
-                            ? "המלצות"
-                            : tab.id === "tasks"
-                              ? "משימות"
-                              : tab.id === "maintenance"
-                                ? "תחזוקה"
-                                : "טלפונים";
+                    : tab.id === "supplies"
+                      ? "הצטיידות"
+                      : tab.id === "events"
+                        ? t("tabs.events")
+                        : tab.id === "polls"
+                          ? labels.pollsNav
+                          : tab.id === "collections"
+                            ? t("tabs.collections")
+                            : tab.id === "recommendations"
+                              ? t("tabs.recommendations")
+                              : tab.id === "tasks"
+                                ? t("tabs.tasks")
+                                : tab.id === "maintenance"
+                                  ? t("tabs.maintenance")
+                                  : tab.id === "attendance"
+                                    ? "נוכחות"
+                                    : t("tabs.contacts");
 
               return (
                 <button
@@ -3821,7 +4114,25 @@ export default function App() {
             })}
           </nav>
         )}
+
+        <WeeklySummaryModal
+          isOpen={showWeeklySummaryModal}
+          onClose={() => setShowWeeklySummaryModal(false)}
+          activeGroup={activeGroup}
+          events={events}
+          tasks={tasks}
+          announcements={announcements}
+          formatHebrewDate={formatHebrewDate}
+        />
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AppContent />
+    </LanguageProvider>
   );
 }

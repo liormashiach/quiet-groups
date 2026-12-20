@@ -1,8 +1,6 @@
 import React, { useState } from "react";
 import {
-  Calendar,
   MapPin,
-  Clock,
   Plus,
   Edit2,
   Trash2,
@@ -11,7 +9,6 @@ import {
   Check,
   X,
   Bell,
-  Users,
   ChevronRight,
   ChevronLeft,
   Archive,
@@ -19,8 +16,15 @@ import {
 } from "lucide-react";
 
 import { shareToWhatsApp } from "../utils/whatsappShare";
+import { useLanguage } from "../i18n/LanguageContext";
+import { TRANSLATIONS } from "../i18n/translations";
 
 const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
+
+function getLocalTodayIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
 
 export default function EventsView({
   events = [],
@@ -46,11 +50,17 @@ export default function EventsView({
   sendEventReminder,
   onToggleReaction,
 }) {
+  const { lang, isRTL, t } = useLanguage();
+
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [selectedDateFilter, setSelectedDateFilter] = useState(null);
+
+  const locale = lang === "en" ? "en-US" : "he-IL";
+  const weekdays =
+    TRANSLATIONS[lang]?.events?.weekdays || TRANSLATIONS.he.events.weekdays;
 
   function buildMonthDays(monthDate) {
     const year = monthDate.getFullYear();
@@ -116,7 +126,7 @@ export default function EventsView({
     return acc;
   }, {});
 
-  const todayIso = new Date().toISOString().split("T")[0];
+  const todayIso = getLocalTodayIso();
   const monthDays = buildMonthDays(calendarMonth);
 
   const displayedEvents = selectedDateFilter
@@ -135,8 +145,8 @@ export default function EventsView({
   const currentUserBase = getBaseName(currentUser);
 
   return (
-    <div className="space-y-4" dir="rtl">
-      <div className="flex justify-between items-center">
+    <div dir={isRTL ? "rtl" : "ltr"} className="space-y-4">
+      <div className="flex justify-between items-center gap-2">
         <button
           type="button"
           onClick={() => setShowExpired(!showExpired)}
@@ -147,15 +157,15 @@ export default function EventsView({
           }`}
         >
           <Archive size={11} />{" "}
-          {showExpired ? "מציג ארכיון אירועים" : "ארכיון אירועים"}
+          {showExpired ? t("events.showingArchive") : t("events.archive")}
         </button>
 
         <button
           type="button"
           onClick={() => openCreateItemModal(selectedDateFilter)}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition"
+          className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
         >
-          <Plus size={15} /> אירוע חדש
+          <Plus size={15} /> {t("events.newEvent")}
         </button>
       </div>
 
@@ -174,11 +184,11 @@ export default function EventsView({
             }
             className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600"
           >
-            <ChevronRight size={16} />
+            {isRTL ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </button>
           <div className="flex items-center gap-2">
             <span className="font-bold text-sm text-slate-800">
-              {calendarMonth.toLocaleDateString("he-IL", {
+              {calendarMonth.toLocaleDateString(locale, {
                 month: "long",
                 year: "numeric",
               })}
@@ -189,7 +199,7 @@ export default function EventsView({
                 onClick={() => setSelectedDateFilter(null)}
                 className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full font-bold"
               >
-                הצג הכל ({visibleEvents.length})
+                {t("events.showAll", { count: visibleEvents.length })}
               </button>
             )}
           </div>
@@ -206,12 +216,12 @@ export default function EventsView({
             }
             className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600"
           >
-            <ChevronLeft size={16} />
+            {isRTL ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
           </button>
         </div>
 
         <div className="grid grid-cols-7 text-center text-[11px] font-bold text-slate-400">
-          {["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"].map((d) => (
+          {weekdays.map((d) => (
             <div key={d} className="py-1">
               {d}
             </div>
@@ -268,32 +278,32 @@ export default function EventsView({
       </div>
 
       {selectedDateFilter && (
-        <div className="flex justify-between items-center bg-indigo-50/80 border border-indigo-200 px-3 py-2 rounded-xl text-xs">
+        <div className="flex justify-between items-center bg-indigo-50/80 border border-indigo-200 px-3 py-2 rounded-xl text-xs gap-2">
           <span className="font-bold text-indigo-900">
-            מציג {displayedEvents.length} אירועים ב-
-            {formatHebrewDate(selectedDateFilter)}
+            {t("events.showingForDate", {
+              count: displayedEvents.length,
+              date: formatHebrewDate(selectedDateFilter),
+            })}
           </span>
           <button
             type="button"
             onClick={() => openCreateItemModal(selectedDateFilter)}
-            className="bg-indigo-600 text-white px-2.5 py-1 rounded-lg font-bold text-[11px] flex items-center gap-1"
+            className="bg-indigo-600 text-white px-2.5 py-1 rounded-lg font-bold text-[11px] flex items-center gap-1 shrink-0"
           >
-            <Plus size={12} /> אירוע נוסף ביום זה
+            <Plus size={12} /> {t("events.addOnDate")}
           </button>
         </div>
       )}
 
       {displayedEvents.length === 0 ? (
         <div className="text-center py-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
-          <p className="text-xs text-slate-500">
-            אין אירועים מתוכננים בתאריך זה.
-          </p>
+          <p className="text-xs text-slate-500">{t("events.emptyForDate")}</p>
           <button
             type="button"
             onClick={() => openCreateItemModal(selectedDateFilter)}
             className="text-xs text-indigo-600 font-bold hover:underline"
           >
-            + הוסף אירוע חדש
+            {t("events.addFirstEvent")}
           </button>
         </div>
       ) : (
@@ -332,7 +342,7 @@ export default function EventsView({
               key={ev.id}
               className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3.5"
             >
-              <div className="flex justify-between items-start">
+              <div className="flex justify-between items-start gap-2">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-indigo-600 font-bold">
@@ -344,15 +354,20 @@ export default function EventsView({
                     </span>
                     {isMultiDay && (
                       <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
-                        {totalDaysCount} ימים
+                        {t("events.daysCount", { count: totalDaysCount })}
                       </span>
                     )}
                   </div>
                   <h3 className="font-bold text-lg text-slate-800 mt-0.5">
                     {ev.title}
                   </h3>
-                  <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                    <MapPin size={13} /> {ev.location} • מארגן: {ev.organizer}
+                  <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 flex-wrap">
+                    <MapPin size={13} className="shrink-0" />
+                    <span>{ev.location}</span>
+                    <span>•</span>
+                    <span>
+                      {t("events.organizerPrefix")} {ev.organizer}
+                    </span>
                   </p>
                 </div>
 
@@ -363,14 +378,14 @@ export default function EventsView({
                       shareToWhatsApp({
                         type: "event",
                         title: ev.title,
-                        details: `${ev.date_str || ev.event_date}${ev.location ? ` | מיקום: ${ev.location}` : ""}`,
+                        details: `${ev.date_str || ev.event_date}${ev.location ? ` | ${t("events.shareLocationPrefix")} ${ev.location}` : ""}`,
                         groupCode,
                         tab: "events",
                         itemId: ev.id,
                       })
                     }
                     className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
-                    title="שתף אירוע בוואטסאפ"
+                    title={t("events.shareTitle")}
                   >
                     <Share2 size={14} />
                   </button>
@@ -381,7 +396,7 @@ export default function EventsView({
                         type="button"
                         onClick={() => openEditItemModal(ev)}
                         className="p-1 hover:text-indigo-600"
-                        title="ערוך אירוע"
+                        title={t("events.editTitle")}
                       >
                         <Edit2 size={14} />
                       </button>
@@ -389,7 +404,7 @@ export default function EventsView({
                         type="button"
                         onClick={() => handleDeleteItem("events", ev.id)}
                         className="p-1 hover:text-rose-600"
-                        title="מחק אירוע"
+                        title={t("events.deleteTitle")}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -420,7 +435,9 @@ export default function EventsView({
                           : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
                       }`}
                       title={
-                        users.length > 0 ? users.join(", ") : `הגב עם ${emoji}`
+                        users.length > 0
+                          ? users.join(", ")
+                          : t("events.reactTitle", { emoji })
                       }
                     >
                       <span>{emoji}</span>
@@ -441,33 +458,36 @@ export default function EventsView({
                   rel="noopener noreferrer"
                   className="flex-1 bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 py-1.5 px-2.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
                 >
-                  <CalendarPlus size={13} className="text-indigo-600" /> יומן
-                  Google
+                  <CalendarPlus
+                    size={13}
+                    className="text-indigo-600 shrink-0"
+                  />{" "}
+                  {t("events.googleCalendar")}
                 </a>
                 <button
                   type="button"
                   onClick={() => downloadIcsFile(ev)}
                   className="flex-1 bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 py-1.5 px-2.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
                 >
-                  <Download size={13} className="text-indigo-600" /> יומן Apple
-                  (.ics)
+                  <Download size={13} className="text-indigo-600 shrink-0" />{" "}
+                  {t("events.appleCalendar")}
                 </button>
               </div>
 
               <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border flex-wrap gap-2">
                 <span className="text-xs font-medium text-slate-700">
-                  ✅ {goingList.length} משתתפים מגיעים
+                  {t("events.goingCount", { count: goingList.length })}
                 </span>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {canManage(ev.organizer) && goingList.length > 0 && (
                     <button
                       type="button"
                       onClick={() => sendEventReminder(ev)}
                       className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition"
-                      title="שלח תזכורת שקטה למשתתפים"
+                      title={t("events.remindTitle")}
                     >
-                      <Bell size={12} /> שלח תזכורת
+                      <Bell size={12} /> {t("events.sendReminder")}
                     </button>
                   )}
 
@@ -483,7 +503,9 @@ export default function EventsView({
                     }`}
                   >
                     <Check size={14} />{" "}
-                    {isGoing ? "מגיעים! (בטל)" : "אנחנו מגיעים"}
+                    {isGoing
+                      ? t("events.goingActive")
+                      : t("events.goingInactive")}
                   </button>
                 </div>
               </div>
@@ -491,16 +513,18 @@ export default function EventsView({
               {canManage(ev.organizer) && (
                 <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200 space-y-1.5 text-[11px]">
                   <span className="font-bold text-slate-700 block">
-                    📊 סיכום הגעה (לעיני מארגן בלבד):
+                    {t("events.rsvpSummaryTitle")}
                   </span>
                   {goingList.length > 0 && (
                     <div className="text-emerald-700">
-                      <strong>מגיעים:</strong> {goingList.join(", ")}
+                      <strong>{t("events.goingLabel")}</strong>{" "}
+                      {goingList.join(", ")}
                     </div>
                   )}
                   {notYetResponded.length > 0 && (
                     <div className="text-slate-500">
-                      <strong>טרם השיבו:</strong> {notYetResponded.join(", ")}
+                      <strong>{t("events.notRespondedLabel")}</strong>{" "}
+                      {notYetResponded.join(", ")}
                     </div>
                   )}
                 </div>
@@ -508,30 +532,30 @@ export default function EventsView({
 
               <div className="space-y-1.5 pt-2 border-t">
                 <div className="text-xs font-bold text-slate-700">
-                  חלוקת ציוד / כיבוד:
+                  {t("events.checklistTitle")}
                 </div>
                 {(ev.checklist || []).map((c) => (
                   <div
                     key={c.id}
-                    className="flex justify-between items-center text-xs bg-slate-50 p-2 rounded-lg"
+                    className="flex justify-between items-center text-xs bg-slate-50 p-2 rounded-lg gap-2"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       {canManage(ev.organizer) && (
                         <button
                           type="button"
                           onClick={() => removeInlineChecklistItem(ev, c.id)}
-                          className="text-slate-400 hover:text-rose-600"
-                          title="הסר פריט"
+                          className="text-slate-400 hover:text-rose-600 shrink-0"
+                          title={t("events.removeItemTitle")}
                         >
                           <X size={13} />
                         </button>
                       )}
                       <span
-                        className={
+                        className={`truncate ${
                           c.assignedTo
                             ? "line-through text-slate-400"
                             : "text-slate-800 font-medium"
-                        }
+                        }`}
                       >
                         {c.item}
                       </span>
@@ -539,13 +563,15 @@ export default function EventsView({
                     <button
                       type="button"
                       onClick={() => toggleChecklistItem(ev, c.id)}
-                      className={`px-2 py-1 rounded text-[11px] font-semibold ${
+                      className={`px-2 py-1 rounded text-[11px] font-semibold shrink-0 ${
                         c.assignedTo
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-indigo-50 text-indigo-700"
                       }`}
                     >
-                      {c.assignedTo ? `מביא/ה: ${c.assignedTo}` : "+ עליי!"}
+                      {c.assignedTo
+                        ? t("events.claimedBy", { name: c.assignedTo })
+                        : t("events.claimItem")}
                     </button>
                   </div>
                 ))}
@@ -554,7 +580,7 @@ export default function EventsView({
                   <div className="flex gap-1.5 pt-1">
                     <input
                       type="text"
-                      placeholder="הוסף פריט לכיבוד/ציוד..."
+                      placeholder={t("events.addChecklistPlaceholder")}
                       value={inlineItemInputs[ev.id] || ""}
                       onChange={(e) =>
                         setInlineItemInputs((prev) => ({
@@ -568,14 +594,14 @@ export default function EventsView({
                           addInlineChecklistItem(ev);
                         }
                       }}
-                      className="flex-1 border border-slate-200 bg-white px-2.5 py-1.5 rounded-lg text-xs"
+                      className="flex-1 min-w-0 border border-slate-200 bg-white px-2.5 py-1.5 rounded-lg text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => addInlineChecklistItem(ev)}
-                      className="bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold"
+                      className="bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold shrink-0"
                     >
-                      + הוסף
+                      {t("events.addChecklistBtn")}
                     </button>
                   </div>
                 )}

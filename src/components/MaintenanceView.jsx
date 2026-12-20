@@ -4,10 +4,9 @@ import {
   Plus,
   Edit2,
   Trash2,
-  CheckCircle,
+  CheckCircle2,
   AlertTriangle,
-  Clock,
-  Filter,
+  Calendar,
 } from "lucide-react";
 
 export default function MaintenanceView({
@@ -19,213 +18,218 @@ export default function MaintenanceView({
   onMarkServicedToday,
   formatHebrewDate,
 }) {
-  const [statusFilter, setStatusFilter] = useState("all"); // all | urgent | ok
+  const [filterMode, setFilterMode] = useState("all"); // "all" | "urgent" | "ok"
 
-  function getServiceStatus(lastDateStr, intervalDays = 365) {
-    if (!lastDateStr)
-      return { status: "unknown", label: "לא הוגדר תאריך", daysLeft: null };
+  function getAssetSchedule(asset) {
+    const intervalDays = Number(asset.interval_days) || 365;
+    if (!asset.last_service_date) {
+      return {
+        nextDateStr: null,
+        diffDays: null,
+        status: "unknown",
+        label: "לא הוגדר תאריך",
+      };
+    }
 
-    const lastDate = new Date(lastDateStr + "T00:00:00");
+    const lastDate = new Date(
+      `${asset.last_service_date.split("T")[0]}T00:00:00`,
+    );
     const nextDate = new Date(lastDate);
-    nextDate.setDate(nextDate.getDate() + (parseInt(intervalDays, 10) || 365));
+    nextDate.setDate(nextDate.getDate() + intervalDays);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const diffTime = nextDate - today;
-    const daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    const nextDateIso = nextDate.toISOString().split("T")[0];
+    const diffDays = Math.ceil((nextDate - today) / (1000 * 60 * 60 * 24));
+    const nextIso = nextDate.toISOString().split("T")[0];
 
-    if (daysLeft < 0) {
+    if (diffDays < 0) {
       return {
+        nextDateStr: nextIso,
+        diffDays,
         status: "overdue",
-        label: `באיחור של ${Math.abs(daysLeft)} ימים`,
-        daysLeft,
-        nextDateIso,
+        label: `באיחור של ${Math.abs(diffDays)} ימים`,
       };
     }
-    if (daysLeft <= 30) {
+    if (diffDays <= 30) {
       return {
-        status: "soon",
-        label: `בעוד ${daysLeft} ימים`,
-        daysLeft,
-        nextDateIso,
+        nextDateStr: nextIso,
+        diffDays,
+        status: "due_soon",
+        label: `בעוד ${diffDays} ימים`,
       };
     }
     return {
+      nextDateStr: nextIso,
+      diffDays,
       status: "ok",
-      label: `בעוד ${daysLeft} ימים`,
-      daysLeft,
-      nextDateIso,
+      label: `בעוד ${diffDays} ימים`,
     };
   }
 
-  // סינון הנכסים לפי הבחירה
-  const filteredAssets = assets.filter((asset) => {
-    const serviceInfo = getServiceStatus(
-      asset.last_service_date,
-      asset.interval_days,
-    );
-    if (statusFilter === "urgent") {
-      return serviceInfo.status === "overdue" || serviceInfo.status === "soon";
+  const enrichedAssets = assets.map((asset) => ({
+    asset,
+    schedule: getAssetSchedule(asset),
+  }));
+
+  const filteredAssets = enrichedAssets.filter(({ schedule }) => {
+    if (filterMode === "urgent") {
+      return schedule.status === "overdue" || schedule.status === "due_soon";
     }
-    if (statusFilter === "ok") {
-      return serviceInfo.status === "ok";
+    if (filterMode === "ok") {
+      return schedule.status === "ok";
     }
-    return true; // "all"
+    return true;
   });
 
   return (
     <div className="space-y-3" dir="rtl">
-      <div className="flex justify-between items-center">
-        <h3 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-          <Wrench size={15} className="text-indigo-600" /> מעקב נכסים ותחזוקה
-          מונעת
-        </h3>
-        <button
-          type="button"
-          onClick={() => openCreateAssetModal()}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
-        >
-          <Plus size={15} /> נכס / מכשיר חדש
-        </button>
-      </div>
+      <div className="flex justify-between items-center gap-2 flex-wrap">
+        <div className="flex gap-1.5 text-xs font-bold flex-wrap">
+          {[
+            { id: "all", label: `הכל (${assets.length})` },
+            { id: "urgent", label: "דורש טיפול / קרוב ⚠️" },
+            { id: "ok", label: "תקין לעכשיו ✅" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterMode(tab.id)}
+              className={`px-3 py-1 rounded-xl border transition ${
+                filterMode === tab.id
+                  ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
-      {/* סרגל סינון מהיר */}
-      <div className="flex gap-1.5 text-xs font-bold">
-        {[
-          { id: "all", label: `הכל (${assets.length})` },
-          { id: "urgent", label: "דורש טיפול / קרוב ⚠️" },
-          { id: "ok", label: "תקין לעכשיו ✅" },
-        ].map((tab) => (
+        {typeof openCreateAssetModal === "function" && (
           <button
-            key={tab.id}
             type="button"
-            onClick={() => setStatusFilter(tab.id)}
-            className={`px-3 py-1 rounded-xl border transition ${
-              statusFilter === tab.id
-                ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-            }`}
+            onClick={openCreateAssetModal}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-xs transition shrink-0"
           >
-            {tab.label}
+            <Plus size={14} /> נכס / מכשיר חדש
           </button>
-        ))}
+        )}
       </div>
 
       {filteredAssets.length === 0 ? (
         <div className="text-center py-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
-          <Wrench size={26} className="mx-auto text-slate-400" />
+          <Wrench size={24} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
-            {statusFilter !== "all"
-              ? "אין נכסים העונים על תנאי הסינון."
-              : "אין עדיין נכסים או מכשירים מוגדרים למעקב תחזוקה."}
+            {assets.length === 0
+              ? "אין עדיין נכסים או מכשירים מוגדרים למעקב תחזוקה."
+              : "אין נכסים העונים על תנאי הסינון."}
           </p>
         </div>
       ) : (
-        filteredAssets.map((asset) => {
-          const serviceInfo = getServiceStatus(
-            asset.last_service_date,
-            asset.interval_days,
-          );
+        <div className="space-y-2.5">
+          {filteredAssets.map(({ asset, schedule }) => {
+            const allowManage =
+              typeof canManage === "function"
+                ? canManage(asset.owner_name || "")
+                : true;
+            const isUrgent =
+              schedule.status === "overdue" || schedule.status === "due_soon";
 
-          return (
-            <div
-              key={asset.id}
-              className={`bg-white p-4 rounded-2xl shadow-sm border space-y-2.5 transition ${
-                serviceInfo.status === "overdue"
-                  ? "border-rose-300 bg-rose-50/20"
-                  : serviceInfo.status === "soon"
-                    ? "border-amber-300 bg-amber-50/20"
-                    : "border-slate-200"
-              }`}
-            >
-              <div className="flex justify-between items-start gap-2">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold">
-                      {asset.category || "תחזוקה"}
-                    </span>
-                    {serviceInfo.daysLeft !== null && (
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 ${
-                          serviceInfo.status === "overdue"
-                            ? "bg-rose-100 text-rose-700"
-                            : serviceInfo.status === "soon"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-700"
-                        }`}
-                      >
-                        {serviceInfo.status === "overdue" ? (
-                          <AlertTriangle size={10} />
-                        ) : (
-                          <Clock size={10} />
-                        )}
-                        טיפול הבא: {serviceInfo.label}
+            return (
+              <div
+                key={asset.id}
+                className={`bg-white p-4 rounded-2xl border shadow-xs space-y-2.5 ${
+                  schedule.status === "overdue"
+                    ? "border-rose-300 bg-rose-50/20"
+                    : schedule.status === "due_soon"
+                      ? "border-amber-300 bg-amber-50/20"
+                      : "border-slate-200"
+                }`}
+              >
+                <div className="flex justify-between items-start gap-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-bold">
+                        {asset.category || "תחזוקה"}
                       </span>
-                    )}
+                      {isUrgent && (
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${
+                            schedule.status === "overdue"
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          <AlertTriangle size={11} /> {schedule.label}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-bold text-base text-slate-800">
+                      {asset.name}
+                    </h3>
                   </div>
-                  <h3 className="font-bold text-slate-800 text-base">
-                    {asset.name}
-                  </h3>
-                </div>
 
-                {canManage && (
-                  <div className="flex items-center gap-1 text-slate-400 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditAssetModal(asset)}
-                      className="p-1 hover:text-indigo-600"
-                      title="ערוך נכס"
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAsset(asset.id)}
-                      className="p-1 hover:text-rose-600"
-                      title="מחק נכס"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {asset.notes && (
-                <p className="text-sm text-slate-600 whitespace-pre-line">
-                  {asset.notes}
-                </p>
-              )}
-
-              <div className="text-[11px] text-slate-400 pt-2 border-t border-slate-100 flex justify-between items-center flex-wrap gap-2">
-                <div>
-                  <span>
-                    אחרון:{" "}
-                    {asset.last_service_date
-                      ? formatHebrewDate(asset.last_service_date)
-                      : "לא צוין"}
-                  </span>
-                  {serviceInfo.nextDateIso && (
-                    <span className="mr-2 font-medium text-slate-600">
-                      • הבא: {formatHebrewDate(serviceInfo.nextDateIso)}
-                    </span>
+                  {allowManage && (
+                    <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditAssetModal?.(asset)}
+                        className="p-1 hover:text-indigo-600 transition"
+                        title="ערוך נכס"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAsset?.(asset.id)}
+                        className="p-1 hover:text-rose-600 transition"
+                        title="מחק נכס"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {onMarkServicedToday && (
-                  <button
-                    type="button"
-                    onClick={() => onMarkServicedToday(asset)}
-                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition shadow-xs"
-                  >
-                    <CheckCircle size={12} /> בוצע היום
-                  </button>
+                {asset.notes && (
+                  <p className="text-xs text-slate-600 whitespace-pre-line">
+                    {asset.notes}
+                  </p>
                 )}
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap text-xs">
+                  <div className="text-slate-500 flex items-center gap-3 flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar size={12} /> אחרון:{" "}
+                      {asset.last_service_date && formatHebrewDate
+                        ? formatHebrewDate(asset.last_service_date)
+                        : asset.last_service_date || "לא צוין"}
+                    </span>
+                    {schedule.nextDateStr && (
+                      <span>
+                        הבא:{" "}
+                        {formatHebrewDate
+                          ? formatHebrewDate(schedule.nextDateStr)
+                          : schedule.nextDateStr}
+                      </span>
+                    )}
+                  </div>
+
+                  {typeof onMarkServicedToday === "function" && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkServicedToday(asset)}
+                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <CheckCircle2 size={13} /> בוצע היום
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })
+            );
+          })}
+        </div>
       )}
     </div>
   );
