@@ -11,6 +11,7 @@ import {
   UserCheck,
   Loader2,
   RefreshCw,
+  RotateCcw,
 } from "lucide-react";
 
 const PICKUP_PRESETS = ["אמא", "אבא", "סבתא", "סבא", "דודה/דוד"];
@@ -56,7 +57,6 @@ export default function AttendanceView({
     isToday &&
     (now.getHours() > 9 || (now.getHours() === 9 && now.getMinutes() >= 30));
 
-  // הפקת רשימת הילדים (unit_key) מתוך groupMembersList תוך החרגת שורות צוות/מנהל
   const allUnits = useMemo(() => {
     const unitsMap = new Map();
     groupMembersList.forEach((m) => {
@@ -129,7 +129,6 @@ export default function AttendanceView({
     fetchAttendance();
   }, [fetchAttendance]);
 
-  // האזנה בזמן אמת (ללא פילטר שעלול לדלג על UPDATE)
   useEffect(() => {
     if (!activeGroup?.id) return;
 
@@ -179,7 +178,6 @@ export default function AttendanceView({
     };
   }, [activeGroup?.id, selectedDate]);
 
-  // גיבוי רענון שקט כל 15 שניות — מושהה בזמן שמירה אופטימית פעילה כדי למנוע דריסה
   useEffect(() => {
     if (!activeGroup?.id || savingUnit) return;
     const pollTimer = setInterval(() => {
@@ -196,21 +194,33 @@ export default function AttendanceView({
 
     const existing =
       records.find((r) => (r.unit_key || "").trim() === cleanUnit) || {};
+    const nextStatus = updates.status ?? existing.status ?? "pending";
+    const isClearing = updates.clear === true || nextStatus === "pending";
+
     const payload = {
       group_id: activeGroup.id,
       attendance_date: selectedDate,
       unit_key: cleanUnit,
-      status: updates.status ?? existing.status ?? "pending",
-      pickup_by:
-        updates.pickup_by !== undefined
+      status: isClearing ? "pending" : nextStatus,
+      pickup_by: isClearing
+        ? null
+        : updates.pickup_by !== undefined
           ? updates.pickup_by
           : existing.pickup_by || null,
-      note: updates.note !== undefined ? updates.note : existing.note || null,
+      note: isClearing
+        ? null
+        : updates.note !== undefined
+          ? updates.note
+          : existing.note || null,
       updated_by: currentUser,
       updated_at: new Date().toISOString(),
     };
 
-    // עדכון אופטימי
+    if (isClearing && cleanUnit === myUnitName) {
+      setCustomPickup("");
+      setParentNote("");
+    }
+
     setRecords((prev) => {
       const idx = prev.findIndex(
         (r) => (r.unit_key || "").trim() === cleanUnit,
@@ -246,6 +256,15 @@ export default function AttendanceView({
       });
     }
     setSavingUnit(null);
+  }
+
+  function handleToggleStatus(unitName, targetStatus) {
+    const current = getRecordForUnit(unitName).status;
+    if (current === targetStatus) {
+      upsertAttendance(unitName, { clear: true });
+    } else {
+      upsertAttendance(unitName, { status: targetStatus });
+    }
   }
 
   function getRecordForUnit(unitName) {
@@ -290,6 +309,10 @@ export default function AttendanceView({
   );
 
   const myRecord = getRecordForUnit(myUnitName);
+  const hasMyReport =
+    myRecord.status !== "pending" ||
+    Boolean(myRecord.pickup_by) ||
+    Boolean(myRecord.note);
 
   if (loading) {
     return (
@@ -331,39 +354,37 @@ export default function AttendanceView({
         </div>
       </div>
 
-      {/* כרטיס דיווח מהיר להורה בלבד (מוסתר מצוות/מנהל) */}
+      {/* כרטיס דיווח מהיר להורה בלבד (ללא "בגן / מגיעים" ועם אפשרות ביטול) */}
       {!isStaffOrAdmin && myUnitName && (
         <div className="bg-white p-4 rounded-2xl border border-indigo-100 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
               <UserCheck size={16} className="text-indigo-600" />
               עדכון בוקר עבור: {myUnitName}
             </h3>
-            {savingUnit === myUnitName && (
-              <span className="text-[10px] text-indigo-600 font-bold">
-                שומר...
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {savingUnit === myUnitName && (
+                <span className="text-[10px] text-indigo-600 font-bold">
+                  שומר...
+                </span>
+              )}
+              {hasMyReport && (
+                <button
+                  type="button"
+                  onClick={() => upsertAttendance(myUnitName, { clear: true })}
+                  className="text-[11px] text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 border border-slate-200 px-2 py-1 rounded-lg font-bold inline-flex items-center gap-1 transition"
+                >
+                  <RotateCcw size={12} /> בטל דיווח
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
+          <div className="grid grid-cols-2 gap-2 text-xs font-bold">
             <button
               type="button"
-              onClick={() =>
-                upsertAttendance(myUnitName, { status: "present" })
-              }
-              className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition ${
-                myRecord.status === "present"
-                  ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                  : "bg-emerald-50/50 text-emerald-800 border-emerald-200 hover:bg-emerald-50"
-              }`}
-            >
-              <CheckCircle2 size={15} /> בגן / מגיעים
-            </button>
-            <button
-              type="button"
-              onClick={() => upsertAttendance(myUnitName, { status: "late" })}
-              className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition ${
+              onClick={() => handleToggleStatus(myUnitName, "late")}
+              className={`py-2.5 px-2 rounded-xl border flex flex-col items-center gap-1 transition ${
                 myRecord.status === "late"
                   ? "bg-amber-500 text-white border-amber-500 shadow-xs"
                   : "bg-amber-50/50 text-amber-800 border-amber-200 hover:bg-amber-50"
@@ -373,8 +394,8 @@ export default function AttendanceView({
             </button>
             <button
               type="button"
-              onClick={() => upsertAttendance(myUnitName, { status: "absent" })}
-              className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition ${
+              onClick={() => handleToggleStatus(myUnitName, "absent")}
+              className={`py-2.5 px-2 rounded-xl border flex flex-col items-center gap-1 transition ${
                 myRecord.status === "absent"
                   ? "bg-rose-600 text-white border-rose-600 shadow-xs"
                   : "bg-rose-50/50 text-rose-800 border-rose-200 hover:bg-rose-50"
@@ -395,7 +416,9 @@ export default function AttendanceView({
                   type="button"
                   onClick={() => {
                     setCustomPickup("");
-                    upsertAttendance(myUnitName, { pickup_by: person });
+                    upsertAttendance(myUnitName, {
+                      pickup_by: myRecord.pickup_by === person ? null : person,
+                    });
                   }}
                   className={`text-[11px] px-2.5 py-1 rounded-lg border font-bold transition ${
                     myRecord.pickup_by === person
@@ -441,7 +464,9 @@ export default function AttendanceView({
             <button
               type="button"
               onClick={() =>
-                upsertAttendance(myUnitName, { note: parentNote.trim() })
+                upsertAttendance(myUnitName, {
+                  note: parentNote.trim() || null,
+                })
               }
               className="text-xs bg-slate-100 text-slate-700 px-3 rounded-xl font-bold hover:bg-slate-200"
             >
@@ -562,43 +587,37 @@ export default function AttendanceView({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        upsertAttendance(unitName, { status: "present" })
-                      }
+                      onClick={() => handleToggleStatus(unitName, "present")}
                       className={`p-1.5 rounded-xl border transition ${
                         record.status === "present"
                           ? "bg-emerald-600 text-white border-emerald-600"
                           : "bg-slate-50 text-slate-400 border-slate-200 hover:text-emerald-600"
                       }`}
-                      title="בגן"
+                      title="בגן (לחץ שוב לביטול)"
                     >
                       <CheckCircle2 size={15} />
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        upsertAttendance(unitName, { status: "late" })
-                      }
+                      onClick={() => handleToggleStatus(unitName, "late")}
                       className={`p-1.5 rounded-xl border transition ${
                         record.status === "late"
                           ? "bg-amber-500 text-white border-amber-500"
                           : "bg-slate-50 text-slate-400 border-slate-200 hover:text-amber-600"
                       }`}
-                      title="איחור"
+                      title="איחור (לחץ שוב לביטול)"
                     >
                       <Clock size={15} />
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        upsertAttendance(unitName, { status: "absent" })
-                      }
+                      onClick={() => handleToggleStatus(unitName, "absent")}
                       className={`p-1.5 rounded-xl border transition ${
                         record.status === "absent"
                           ? "bg-rose-600 text-white border-rose-600"
                           : "bg-slate-50 text-slate-400 border-slate-200 hover:text-rose-600"
                       }`}
-                      title="חסר"
+                      title="חסר (לחץ שוב לביטול)"
                     >
                       <XCircle size={15} />
                     </button>

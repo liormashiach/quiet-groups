@@ -340,7 +340,7 @@ export default function ExchangeView({
                   (item, idx) =>
                     `${idx + 1}. ${item.title}${item.condition ? ` (${item.condition})` : ""}`,
                 )
-                .join("");
+                .join("\n");
 
               const fullMessage = `🛒 *רשימת קניות פעילה*
 
@@ -462,8 +462,7 @@ ${listText}
                         (item, idx) =>
                           `${idx + 1}. ${item.title}${item.condition ? ` (${item.condition})` : ""}`,
                       )
-                      .join("");
-
+                      .join("\n");
                     const fullMessage = `🛒 *רשימת קניות - ${categoryName}*
 
 ${listText}

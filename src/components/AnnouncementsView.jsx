@@ -11,6 +11,10 @@ import {
 
 const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
 
+function isPinned(ann) {
+  return Boolean(ann?.is_pinned ?? ann?.pinned);
+}
+
 export default function AnnouncementsView({
   announcements = [],
   currentUser = "",
@@ -47,8 +51,10 @@ export default function AnnouncementsView({
     : visibleAnnouncements;
 
   const sortedAnnouncements = [...filteredAnnouncements].sort((a, b) => {
-    if (a.is_pinned && !b.is_pinned) return -1;
-    if (!a.is_pinned && b.is_pinned) return 1;
+    const aPinned = isPinned(a);
+    const bPinned = isPinned(b);
+    if (aPinned && !bPinned) return -1;
+    if (!aPinned && bPinned) return 1;
     return 0;
   });
 
@@ -97,116 +103,122 @@ export default function AnnouncementsView({
           )}
         </div>
       ) : (
-        sortedAnnouncements.map((ann) => (
-          <div
-            key={ann.id}
-            className={`bg-white p-4 rounded-2xl shadow-sm border space-y-2 transition ${
-              ann.is_pinned
-                ? "border-amber-300 bg-amber-50/20"
-                : "border-slate-200"
-            }`}
-          >
-            <div className="flex justify-between items-start gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {ann.is_pinned && (
-                  <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-                    <Pin size={10} /> נעוץ
-                  </span>
-                )}
-                {ann.expires_at && (
-                  <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Clock size={10} /> בתוקף עד{" "}
-                    {formatHebrewDate(ann.expires_at.split("T")[0])}
-                  </span>
-                )}
-              </div>
+        sortedAnnouncements.map((ann) => {
+          const pinned = isPinned(ann);
 
-              <div className="flex items-center gap-1 text-slate-400 shrink-0">
-                {isGroupAdmin && togglePinAnnouncement && (
-                  <button
-                    type="button"
-                    onClick={() => togglePinAnnouncement(ann)}
-                    className={`p-1 transition ${
-                      ann.is_pinned ? "text-amber-600" : "hover:text-amber-600"
-                    }`}
-                    title={ann.is_pinned ? "בטל נעיצה" : "נעץ הודעה"}
-                  >
-                    <Pin size={14} />
-                  </button>
-                )}
+          return (
+            <div
+              key={ann.id}
+              className={`bg-white p-4 rounded-2xl shadow-sm border space-y-2 transition ${
+                pinned ? "border-amber-300 bg-amber-50/20" : "border-slate-200"
+              }`}
+            >
+              <div className="flex justify-between items-start gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {pinned && (
+                    <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                      <Pin size={10} /> נעוץ
+                    </span>
+                  )}
+                  {ann.expires_at && (
+                    <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <Clock size={10} /> בתוקף עד{" "}
+                      {formatHebrewDate(ann.expires_at.split("T")[0])}
+                    </span>
+                  )}
+                </div>
 
-                {canManage(ann.author) && (
-                  <>
+                <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                  {isGroupAdmin && togglePinAnnouncement && (
                     <button
                       type="button"
-                      onClick={() => openEditItemModal(ann)}
-                      className="p-1 hover:text-indigo-600"
-                      title="ערוך הודעה"
+                      onClick={() => togglePinAnnouncement(ann)}
+                      className={`p-1 transition ${
+                        pinned ? "text-amber-600" : "hover:text-amber-600"
+                      }`}
+                      title={pinned ? "בטל נעיצה" : "נעץ הודעה"}
                     >
-                      <Edit2 size={14} />
+                      <Pin size={14} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteItem("announcements", ann.id)}
-                      className="p-1 hover:text-rose-600"
-                      title="מחק הודעה"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </>
-                )}
+                  )}
+
+                  {canManage(ann.author) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditItemModal(ann)}
+                        className="p-1 hover:text-indigo-600"
+                        title="ערוך הודעה"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDeleteItem("announcements", ann.id)
+                        }
+                        className="p-1 hover:text-rose-600"
+                        title="מחק הודעה"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
 
-            <h3 className="font-bold text-slate-800 text-base">{ann.title}</h3>
-            {ann.content && (
-              <p className="text-sm text-slate-600 whitespace-pre-line leading-relaxed">
-                {ann.content}
-              </p>
-            )}
-
-            <div className="flex items-center gap-1.5 flex-wrap pt-1">
-              {QUICK_EMOJIS.map((emoji) => {
-                const users = Array.isArray(ann.reactions?.[emoji])
-                  ? ann.reactions[emoji]
-                  : [];
-                const activeByMe = currentUser && users.includes(currentUser);
-
-                return (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => onToggleReaction?.(ann, emoji)}
-                    className={`px-2 py-0.5 rounded-full text-xs border transition flex items-center gap-1 ${
-                      activeByMe
-                        ? "bg-indigo-50 border-indigo-300 text-indigo-800 font-bold"
-                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                    }`}
-                    title={
-                      users.length > 0 ? users.join(", ") : `הגב עם ${emoji}`
-                    }
-                  >
-                    <span>{emoji}</span>
-                    {users.length > 0 && (
-                      <span className="text-[11px] font-bold">
-                        {users.length}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
-              <span>פורסם ע״י {ann.author}</span>
-              {ann.created_at && (
-                <span>
-                  {new Date(ann.created_at).toLocaleDateString("he-IL")}
-                </span>
+              <h3 className="font-bold text-slate-800 text-base">
+                {ann.title}
+              </h3>
+              {ann.content && (
+                <p className="text-sm text-slate-600 whitespace-pre-line leading-relaxed">
+                  {ann.content}
+                </p>
               )}
+
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                {QUICK_EMOJIS.map((emoji) => {
+                  const users = Array.isArray(ann.reactions?.[emoji])
+                    ? ann.reactions[emoji]
+                    : [];
+                  const activeByMe = currentUser && users.includes(currentUser);
+
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => onToggleReaction?.(ann, emoji)}
+                      className={`px-2 py-0.5 rounded-full text-xs border transition flex items-center gap-1 ${
+                        activeByMe
+                          ? "bg-indigo-50 border-indigo-300 text-indigo-800 font-bold"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                      title={
+                        users.length > 0 ? users.join(", ") : `הגב עם ${emoji}`
+                      }
+                    >
+                      <span>{emoji}</span>
+                      {users.length > 0 && (
+                        <span className="text-[11px] font-bold">
+                          {users.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
+                <span>פורסם ע״י {ann.author}</span>
+                {ann.created_at && (
+                  <span>
+                    {new Date(ann.created_at).toLocaleDateString("he-IL")}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-        ))
+          );
+        })
       )}
     </div>
   );

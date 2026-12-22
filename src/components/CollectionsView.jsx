@@ -71,7 +71,9 @@ export default function CollectionsView({
   function getGroupUnits() {
     const unitsMap = new Map();
 
-    groupMembersList.forEach((m) => {
+    const billableMembers = groupMembersList.filter((m) => m.role !== "admin");
+
+    billableMembers.forEach((m) => {
       const displayName = m.profiles?.display_name || "חבר קבוצה";
       const unitKey = (
         m.unit_key ||
@@ -96,7 +98,7 @@ export default function CollectionsView({
       unitsMap.get(unitKey).members.push(memberFullLabel);
     });
 
-    if (unitsMap.size === 0 && currentUser) {
+    if (unitsMap.size === 0 && !isAdmin && currentUser) {
       const fallbackUnit = userRoleBadge.trim() || currentUser;
       unitsMap.set(fallbackUnit, {
         unitName: fallbackUnit,
@@ -135,8 +137,8 @@ export default function CollectionsView({
 
   function getUnitProof(col, unitName) {
     return (
-      localProofsByCol[col.id]?.[unitName] ||
       col.payment_proofs?.[unitName] ||
+      localProofsByCol[col.id]?.[unitName] ||
       null
     );
   }

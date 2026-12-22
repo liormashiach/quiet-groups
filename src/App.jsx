@@ -137,6 +137,7 @@ function AppContent() {
   const savingLockRef = useRef(false);
   const fetchSeqRef = useRef(0);
   const activeGroupIdRef = useRef(null);
+  const lastLoadedGroupIdRef = useRef(null);
 
   useEffect(() => {
     activeGroupIdRef.current = activeGroup?.id || null;
@@ -164,6 +165,7 @@ function AppContent() {
     "recommendations",
     "contacts",
   ]);
+  const [groupAdminOnlyTabs, setGroupAdminOnlyTabs] = useState([]);
 
   // Assets & Maintenance State
   const [assets, setAssets] = useState([]);
@@ -206,6 +208,39 @@ function AppContent() {
     { id: "attendance", label: "נוכחות", icon: UserCheck },
   ];
 
+  // חישוב לשוניות מותרות למעלה (לפני ה-hooks) כדי למנוע שגיאות Rules of Hooks ו-TDZ
+  const adminOnlyTabs = Array.isArray(activeGroup?.admin_only_tabs)
+    ? activeGroup.admin_only_tabs
+    : [];
+
+  const activeGroupEnabledTabs = (() => {
+    let tabs = activeGroup?.enabled_tabs;
+    if (typeof tabs === "string") {
+      try {
+        tabs = JSON.parse(tabs);
+      } catch {
+        tabs = null;
+      }
+    }
+    const resolvedTabs =
+      Array.isArray(tabs) && tabs.length > 0
+        ? tabs
+        : ALL_TABS_CONFIG.map((tab) => tab.id);
+
+    const typeFiltered =
+      activeGroup?.type === "kindergarten"
+        ? resolvedTabs
+        : resolvedTabs.filter((id) => id !== "attendance");
+
+    // חבר רגיל לא יראה לשוניות שסומנו "למנהלים בלבד"
+    return isGroupAdmin
+      ? typeFiltered
+      : typeFiltered.filter((id) => !adminOnlyTabs.includes(id));
+  })();
+
+  const adminOnlyKey = JSON.stringify(adminOnlyTabs);
+  const enabledTabsKey = JSON.stringify(activeGroupEnabledTabs);
+
   // קריאת פרמטרים מה-URL בעת כניסה מקישור שיתוף (Deep Link)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -223,6 +258,35 @@ function AppContent() {
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
+
+  // טעינת נתוני קבוצה בעת מעבר קבוצה
+  useEffect(() => {
+    const groupId = activeGroup?.id;
+    const userId = session?.user?.id;
+    if (!groupId || !userId) return;
+
+    const isGroupSwitch = lastLoadedGroupIdRef.current !== groupId;
+    lastLoadedGroupIdRef.current = groupId;
+    activeGroupIdRef.current = groupId;
+
+    if (isGroupSwitch) {
+      setSelectedDateFilter(null);
+      fetchGroupData(groupId);
+    }
+
+    loadGroupMembers(groupId);
+    fetchNotifications(groupId);
+  }, [activeGroup?.id, session?.user?.id]);
+
+  // נרמול activeTab בכל שינוי של הרשאות / לשוניות פעילות / קבוצה
+  useEffect(() => {
+    if (!activeGroup?.id) return;
+    setActiveTab((prevTab) =>
+      activeGroupEnabledTabs.includes(prevTab)
+        ? prevTab
+        : activeGroupEnabledTabs[0] || "announcements",
+    );
+  }, [activeGroup?.id, isGroupAdmin, adminOnlyKey, enabledTabsKey]);
 
   function addMonthsKeepDay(isoDateStr, monthsToAdd) {
     const base = isoDateStr ? new Date(`${isoDateStr}T00:00:00`) : new Date();
@@ -789,11 +853,22 @@ function AppContent() {
               tabs = null;
             }
           }
+
+          let adminOnlyTabs = group.admin_only_tabs;
+          if (typeof adminOnlyTabs === "string") {
+            try {
+              adminOnlyTabs = JSON.parse(adminOnlyTabs);
+            } catch {
+              adminOnlyTabs = [];
+            }
+          }
+
           return {
             ...group,
             enabled_tabs: Array.isArray(tabs)
               ? tabs
               : ALL_TABS_CONFIG.map((tab) => tab.id),
+            admin_only_tabs: Array.isArray(adminOnlyTabs) ? adminOnlyTabs : [],
             myRole: row.role,
             myUnitKey: row.unit_key,
             myMemberRelation: row.member_relation,
@@ -873,40 +948,17 @@ function AppContent() {
     const cleanCode = joinCodeInput.trim().toUpperCase();
     if (!cleanCode || !session?.user) return;
 
-    const { data: targetGroup, error: findErr } = await supabase
-      .from("groups")
-      .select("*")
-      .eq("invite_code", cleanCode)
-      .single();
+    const { data: groupId, error: rpcErr } = await supabase.rpc(
+      "join_group_by_code",
+      { p_code: cleanCode },
+    );
 
-    if (findErr || !targetGroup) {
+    if (rpcErr || !groupId) {
       setJoinError("קוד קבוצה לא נמצא. בדוק שהקלדת נכון.");
       return;
     }
 
-    if (groups.some((g) => g.id === targetGroup.id)) {
-      setActiveGroup(groups.find((g) => g.id === targetGroup.id));
-      setShowJoinModal(false);
-      setJoinCodeInput("");
-      return;
-    }
-
-    const { error: joinErr } = await supabase.from("group_members").insert({
-      group_id: targetGroup.id,
-      user_id: session.user.id,
-      role: "member",
-      unit_key: profile?.role_badge || "",
-      member_relation: "חבר קבוצה",
-    });
-
-    if (joinErr) {
-      setJoinError("אירעה שגיאה בהצטרפות לקבוצה.");
-      return;
-    }
-
-    const newGroupObj = { ...targetGroup, myRole: "member" };
-    setGroups((prev) => [...prev, newGroupObj]);
-    setActiveGroup(newGroupObj);
+    await loadMyGroups(session.user.id);
     setShowJoinModal(false);
     setJoinCodeInput("");
     if (window.location.search.includes("join=")) {
@@ -1016,37 +1068,6 @@ function AppContent() {
       console.error("שגיאה בעדכון ריאקציה:", error.message);
     }
   }
-  const lastLoadedGroupIdRef = useRef(null);
-
-  useEffect(() => {
-    const groupId = activeGroup?.id;
-    const userId = session?.user?.id;
-    if (!groupId || !userId) return;
-
-    const isGroupSwitch = lastLoadedGroupIdRef.current !== groupId;
-    lastLoadedGroupIdRef.current = groupId;
-    activeGroupIdRef.current = groupId;
-
-    if (isGroupSwitch) {
-      setSelectedDateFilter(null);
-      fetchGroupData(groupId);
-    }
-
-    loadGroupMembers(groupId);
-    fetchNotifications(groupId);
-
-    const rawEnabledTabs =
-      activeGroup.enabled_tabs || ALL_TABS_CONFIG.map((tab) => tab.id);
-    const enabledTabs =
-      activeGroup.type === "kindergarten"
-        ? rawEnabledTabs
-        : rawEnabledTabs.filter((id) => id !== "attendance");
-    setActiveTab((prevTab) =>
-      enabledTabs.includes(prevTab)
-        ? prevTab
-        : enabledTabs[0] || "announcements",
-    );
-  }, [activeGroup?.id, session?.user?.id]);
 
   useEffect(() => {
     if (!activeGroup?.id) return;
@@ -1089,6 +1110,122 @@ function AppContent() {
   }, [activeGroup?.id]);
 
   useEffect(() => {
+    if (!activeGroup?.id) return;
+
+    const collectionsChannel = supabase
+      .channel(`realtime-collections-${activeGroup.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "collections",
+          filter: `group_id=eq.${activeGroup.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new?.id) {
+            setCollections((prev) =>
+              prev.some((c) => c.id === payload.new.id)
+                ? prev
+                : [payload.new, ...prev],
+            );
+          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
+            setCollections((prev) =>
+              prev.map((c) => (c.id === payload.new.id ? payload.new : c)),
+            );
+          } else if (payload.eventType === "DELETE" && payload.old?.id) {
+            setCollections((prev) =>
+              prev.filter((c) => c.id !== payload.old.id),
+            );
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(collectionsChannel);
+    };
+  }, [activeGroup?.id]);
+
+  useEffect(() => {
+    if (!activeGroup?.id) return;
+
+    const announcementsChannel = supabase
+      .channel(`realtime-announcements-${activeGroup.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "announcements",
+          filter: `group_id=eq.${activeGroup.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new?.id) {
+            setAnnouncements((prev) =>
+              prev.some((a) => a.id === payload.new.id)
+                ? prev
+                : [payload.new, ...prev],
+            );
+          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
+            setAnnouncements((prev) =>
+              prev.map((a) => (a.id === payload.new.id ? payload.new : a)),
+            );
+          } else if (payload.eventType === "DELETE" && payload.old?.id) {
+            setAnnouncements((prev) =>
+              prev.filter((a) => a.id !== payload.old.id),
+            );
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(announcementsChannel);
+    };
+  }, [activeGroup?.id]);
+
+  useEffect(() => {
+    if (!activeGroup?.id) return;
+
+    const exchangeChannel = supabase
+      .channel(`realtime-exchange-${activeGroup.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "exchange_items",
+          filter: `group_id=eq.${activeGroup.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new?.id) {
+            setExchangeItems((prev) =>
+              prev.some((item) => item.id === payload.new.id)
+                ? prev
+                : [payload.new, ...prev],
+            );
+          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
+            setExchangeItems((prev) =>
+              prev.map((item) =>
+                item.id === payload.new.id ? payload.new : item,
+              ),
+            );
+          } else if (payload.eventType === "DELETE" && payload.old?.id) {
+            setExchangeItems((prev) =>
+              prev.filter((item) => item.id !== payload.old.id),
+            );
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(exchangeChannel);
+    };
+  }, [activeGroup?.id]);
+
+  useEffect(() => {
     const groupId = activeGroup?.id;
     if (!groupId || !session?.user?.id) return;
 
@@ -1121,6 +1258,71 @@ function AppContent() {
       supabase.removeChannel(channel);
     };
   }, [activeGroup?.id, session?.user?.id]);
+
+  useEffect(() => {
+    if (!activeGroup?.id) return;
+
+    const eventsChannel = supabase
+      .channel(`realtime-events-${activeGroup.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "events",
+          filter: `group_id=eq.${activeGroup.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new?.id) {
+            setEvents((prev) =>
+              prev.some((ev) => ev.id === payload.new.id)
+                ? prev
+                : [...prev, payload.new],
+            );
+          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
+            setEvents((prev) =>
+              prev.map((ev) => (ev.id === payload.new.id ? payload.new : ev)),
+            );
+          } else if (payload.eventType === "DELETE" && payload.old?.id) {
+            setEvents((prev) => prev.filter((ev) => ev.id !== payload.old.id));
+          }
+        },
+      )
+      .subscribe();
+
+    const pollsChannel = supabase
+      .channel(`realtime-polls-${activeGroup.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "polls",
+          filter: `group_id=eq.${activeGroup.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new?.id) {
+            setPolls((prev) =>
+              prev.some((p) => p.id === payload.new.id)
+                ? prev
+                : [payload.new, ...prev],
+            );
+          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
+            setPolls((prev) =>
+              prev.map((p) => (p.id === payload.new.id ? payload.new : p)),
+            );
+          } else if (payload.eventType === "DELETE" && payload.old?.id) {
+            setPolls((prev) => prev.filter((p) => p.id !== payload.old.id));
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(eventsChannel);
+      supabase.removeChannel(pollsChannel);
+    };
+  }, [activeGroup?.id]);
 
   async function fetchNotifications(groupId = activeGroupIdRef.current) {
     const userLabel = currentUserRef.current;
@@ -1336,6 +1538,7 @@ function AppContent() {
     setGroupSubtitle("");
     setGroupEnabledTabs(getDefaultTabsForGroupType("building"));
     setShowGroupModal(true);
+    setGroupAdminOnlyTabs([]);
   }
 
   function openEditGroupModal() {
@@ -1348,6 +1551,11 @@ function AppContent() {
       activeGroup.enabled_tabs || ALL_TABS_CONFIG.map((tab) => tab.id),
     );
     setShowGroupModal(true);
+    setGroupAdminOnlyTabs(
+      Array.isArray(activeGroup.admin_only_tabs)
+        ? activeGroup.admin_only_tabs
+        : [],
+    );
   }
 
   async function handleSaveGroup(e) {
@@ -1366,6 +1574,7 @@ function AppContent() {
           type: groupType,
           subtitle: groupSubtitle,
           enabled_tabs: tabsToSave,
+          admin_only_tabs: groupAdminOnlyTabs,
         })
         .eq("id", editingGroup.id)
         .select();
@@ -1402,6 +1611,7 @@ function AppContent() {
           members_count: 1,
           invite_code: newCode,
           enabled_tabs: tabsToSave,
+          admin_only_tabs: groupAdminOnlyTabs,
         })
         .select()
         .single();
@@ -1588,6 +1798,15 @@ function AppContent() {
 
       let savedItemData = null;
 
+      const mergeById = (prev, row, prepend = true) => {
+        if (!row?.id) return prev;
+        const exists = prev.some((item) => item.id === row.id);
+        if (exists) {
+          return prev.map((item) => (item.id === row.id ? row : item));
+        }
+        return prepend ? [row, ...prev] : [...prev, row];
+      };
+
       if (activeTab === "announcements") {
         const payload = {
           title: formTitle,
@@ -1617,7 +1836,7 @@ function AppContent() {
             .select()
             .single();
           if (data) {
-            setAnnouncements((prev) => [data, ...prev]);
+            setAnnouncements((prev) => mergeById(prev, data, true));
             savedItemData = data;
           }
         }
@@ -1662,7 +1881,7 @@ function AppContent() {
             .select()
             .single();
           if (data) {
-            setExchangeItems((prev) => [data, ...prev]);
+            setExchangeItems((prev) => mergeById(prev, data, true));
             savedItemData = data;
           }
         }
@@ -1717,7 +1936,7 @@ function AppContent() {
             .single();
           if (data) {
             setEvents((prev) =>
-              [...prev, data].sort((a, b) =>
+              mergeById(prev, data, false).sort((a, b) =>
                 `${a.event_date}${a.event_time}`.localeCompare(
                   `${b.event_date}${b.event_time}`,
                 ),
@@ -1757,7 +1976,7 @@ function AppContent() {
             .select()
             .single();
           if (data) {
-            setRecommendations((prev) => [data, ...prev]);
+            setRecommendations((prev) => mergeById(prev, data, true));
             savedItemData = data;
           }
         }
@@ -1780,7 +1999,7 @@ function AppContent() {
           .select()
           .single();
         if (data) {
-          setPolls((prev) => [data, ...prev]);
+          setPolls((prev) => mergeById(prev, data, true));
           savedItemData = data;
         }
       } else if (activeTab === "collections") {
@@ -1878,7 +2097,13 @@ function AppContent() {
           if (error) {
             alert("שגיאה ביצירת סדרת הגבייה: " + error.message);
           } else if (data && data.length > 0) {
-            setCollections((prev) => [...data.reverse(), ...prev]);
+            setCollections((prev) => {
+              let next = prev;
+              [...data].reverse().forEach((row) => {
+                next = mergeById(next, row, true);
+              });
+              return next;
+            });
             savedItemData = data[0];
           }
         } else {
@@ -1897,7 +2122,7 @@ function AppContent() {
             .select()
             .single();
           if (data) {
-            setCollections((prev) => [data, ...prev]);
+            setCollections((prev) => mergeById(prev, data, true));
             savedItemData = data;
           }
         }
@@ -1928,7 +2153,7 @@ function AppContent() {
             })
             .select()
             .single();
-          if (data) setContacts((prev) => [...prev, data]);
+          if (data) setContacts((prev) => mergeById(prev, data, false));
         }
       }
 
@@ -2363,24 +2588,6 @@ function AppContent() {
       ? groupMembersList.length
       : activeGroup?.members_count || 1;
 
-  const activeGroupEnabledTabs = (() => {
-    let tabs = activeGroup?.enabled_tabs;
-    if (typeof tabs === "string") {
-      try {
-        tabs = JSON.parse(tabs);
-      } catch {
-        tabs = null;
-      }
-    }
-    const resolvedTabs =
-      Array.isArray(tabs) && tabs.length > 0
-        ? tabs
-        : ALL_TABS_CONFIG.map((tab) => tab.id);
-    return activeGroup?.type === "kindergarten"
-      ? resolvedTabs
-      : resolvedTabs.filter((id) => id !== "attendance");
-  })();
-
   const isSuppliesActiveTab = activeTab === "supplies";
   const isShoppingMode = isSuppliesActiveTab || activeGroup?.type === "family";
 
@@ -2715,258 +2922,268 @@ function AppContent() {
             </div>
           ) : (
             <main className="p-4 space-y-3 pb-24">
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="font-bold text-slate-800 text-base">
-                    {activeTab === "announcements" && labels.announcementsTitle}
-                    {activeTab === "exchange" && labels.exchangeTitle}
-                    {activeTab === "supplies" && "🛒 קניות והצטיידות צוות"}
-                    {activeTab === "events" && labels.eventsTitle}
-                    {activeTab === "recommendations" &&
-                      labels.recommendationsTitle}
-                    {activeTab === "polls" && labels.pollsTitle}
-                    {activeTab === "collections" && labels.collectionsTitle}
-                    {activeTab === "contacts" && labels.contactsTitle}
-                    {activeTab === "maintenance" && t("tabs.maintenanceTitle")}
-                    {activeTab === "attendance" &&
-                      activeGroup?.type === "kindergarten" &&
-                      "☀️ בוקר טוב בגן — נוכחות ואיסוף"}
-                  </h2>
-                  {[
-                    "announcements",
-                    "exchange",
-                    "supplies",
-                    "events",
-                    "polls",
-                    "recommendations",
-                  ].includes(activeTab) && (
-                    <button
-                      onClick={() => setShowExpired(!showExpired)}
-                      className={`text-[11px] px-2 py-0.5 rounded-full flex items-center gap-1 border transition ${
-                        showExpired
-                          ? "bg-amber-100 text-amber-800 border-amber-300 font-bold"
-                          : "bg-slate-100 text-slate-500 border-slate-200"
-                      }`}
-                    >
-                      <Archive size={11} />{" "}
-                      {showExpired
-                        ? t("common.showingArchive")
-                        : t("common.archive")}
-                    </button>
-                  )}
-
-                  {(activeTab === "events" ||
-                    activeTab === "announcements") && (
-                    <button
-                      type="button"
-                      onClick={() => setShowWeeklySummaryModal(true)}
-                      className="text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full font-bold flex items-center gap-1 transition"
-                    >
-                      <Share2 size={11} /> סיכום שבוע
-                    </button>
-                  )}
+              {!activeGroupEnabledTabs.includes(activeTab) ? (
+                <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                  מעביר ללשונית פעילה...
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div className="flex justify-between items-center">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="font-bold text-slate-800 text-base">
+                        {activeTab === "announcements" &&
+                          labels.announcementsTitle}
+                        {activeTab === "exchange" && labels.exchangeTitle}
+                        {activeTab === "supplies" && "🛒 קניות והצטיידות צוות"}
+                        {activeTab === "events" && labels.eventsTitle}
+                        {activeTab === "recommendations" &&
+                          labels.recommendationsTitle}
+                        {activeTab === "polls" && labels.pollsTitle}
+                        {activeTab === "collections" && labels.collectionsTitle}
+                        {activeTab === "contacts" && labels.contactsTitle}
+                        {activeTab === "maintenance" &&
+                          t("tabs.maintenanceTitle")}
+                        {activeTab === "attendance" &&
+                          activeGroup?.type === "kindergarten" &&
+                          "☀️ בוקר טוב בגן — נוכחות ואיסוף"}
+                      </h2>
+                      {[
+                        "announcements",
+                        "exchange",
+                        "supplies",
+                        "events",
+                        "polls",
+                        "recommendations",
+                      ].includes(activeTab) && (
+                        <button
+                          onClick={() => setShowExpired(!showExpired)}
+                          className={`text-[11px] px-2 py-0.5 rounded-full flex items-center gap-1 border transition ${
+                            showExpired
+                              ? "bg-amber-100 text-amber-800 border-amber-300 font-bold"
+                              : "bg-slate-100 text-slate-500 border-slate-200"
+                          }`}
+                        >
+                          <Archive size={11} />{" "}
+                          {showExpired
+                            ? t("common.showingArchive")
+                            : t("common.archive")}
+                        </button>
+                      )}
 
-              {activeTab === "announcements" && (
-                <AnnouncementsView
-                  announcements={announcements}
-                  canManage={canManage}
-                  isGroupAdmin={isGroupAdmin}
-                  showExpired={showExpired}
-                  groupCode={activeGroup?.invite_code}
-                  formatHebrewDate={formatHebrewDate}
-                  openCreateItemModal={openCreateItemModal}
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                  currentUser={currentUser}
-                  onToggleReaction={(item, emoji) =>
-                    handleToggleReaction("announcements", item, emoji)
-                  }
-                />
+                      {(activeTab === "events" ||
+                        activeTab === "announcements") && (
+                        <button
+                          type="button"
+                          onClick={() => setShowWeeklySummaryModal(true)}
+                          className="text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full font-bold flex items-center gap-1 transition"
+                        >
+                          <Share2 size={11} /> סיכום שבוע
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {activeTab === "announcements" && (
+                    <AnnouncementsView
+                      announcements={announcements}
+                      canManage={canManage}
+                      isGroupAdmin={isGroupAdmin}
+                      showExpired={showExpired}
+                      groupCode={activeGroup?.invite_code}
+                      formatHebrewDate={formatHebrewDate}
+                      openCreateItemModal={openCreateItemModal}
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                      currentUser={currentUser}
+                      onToggleReaction={(item, emoji) =>
+                        handleToggleReaction("announcements", item, emoji)
+                      }
+                    />
+                  )}
+
+                  {activeTab === "exchange" && (
+                    <ExchangeView
+                      exchangeItems={
+                        activeGroup?.type === "kindergarten"
+                          ? exchangeOnlyItems
+                          : exchangeItems
+                      }
+                      currentUser={currentUser}
+                      canManage={canManage}
+                      showExpired={showExpired}
+                      groupId={activeGroup?.id}
+                      groupType={activeGroup?.type}
+                      groupCode={activeGroup?.invite_code}
+                      formatHebrewDate={formatHebrewDate}
+                      openCreateItemModal={openCreateItemModal}
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                      toggleExchangeStatus={toggleExchangeStatus}
+                      labels={labels}
+                      onAddBatchItems={handleAddBatchExchangeItems}
+                      mode={
+                        activeGroup?.type === "family" ? "shopping" : "exchange"
+                      }
+                      showRecipes={activeGroup?.type === "family"}
+                    />
+                  )}
+
+                  {activeTab === "supplies" && (
+                    <ExchangeView
+                      exchangeItems={suppliesOnlyItems}
+                      currentUser={currentUser}
+                      canManage={isStaffOrAdmin ? () => true : () => false}
+                      canAdd={isStaffOrAdmin}
+                      showExpired={showExpired}
+                      groupId={activeGroup?.id}
+                      groupType={activeGroup?.type}
+                      groupCode={activeGroup?.invite_code}
+                      formatHebrewDate={formatHebrewDate}
+                      openCreateItemModal={() =>
+                        openCreateItemModal({ category: "הצטיידות גן" })
+                      }
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                      toggleExchangeStatus={
+                        isStaffOrAdmin ? toggleExchangeStatus : null
+                      }
+                      labels={{
+                        ...labels,
+                        exchangeActionBtn: "נרכש ✅",
+                        exchangeUndoBtn: "החזר לרשימה",
+                      }}
+                      onAddBatchItems={handleAddBatchExchangeItems}
+                      mode="shopping"
+                      showRecipes={false}
+                    />
+                  )}
+
+                  {activeTab === "events" && (
+                    <EventsView
+                      events={events}
+                      activeGroup={activeGroup}
+                      currentUser={currentUser}
+                      groupCode={activeGroup?.invite_code}
+                      groupMembersList={groupMembersList}
+                      canManage={canManage}
+                      showExpired={showExpired}
+                      setShowExpired={setShowExpired}
+                      formatHebrewDate={formatHebrewDate}
+                      getGoogleCalendarUrl={getGoogleCalendarUrl}
+                      downloadIcsFile={downloadIcsFile}
+                      openCreateItemModal={openCreateItemModal}
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                      handleRsvp={handleRsvp}
+                      toggleChecklistItem={toggleChecklistItem}
+                      addInlineChecklistItem={addInlineChecklistItem}
+                      removeInlineChecklistItem={removeInlineChecklistItem}
+                      inlineItemInputs={inlineItemInputs}
+                      setInlineItemInputs={setInlineItemInputs}
+                      sendEventReminder={sendEventReminder}
+                      onToggleReaction={(item, emoji) =>
+                        handleToggleReaction("events", item, emoji)
+                      }
+                    />
+                  )}
+
+                  {activeTab === "polls" && (
+                    <PollsView
+                      polls={polls}
+                      currentUser={currentUser}
+                      canManage={canManage}
+                      showExpired={showExpired}
+                      groupCode={activeGroup?.invite_code}
+                      setShowExpired={setShowExpired}
+                      formatHebrewDate={formatHebrewDate}
+                      openCreateItemModal={openCreateItemModal}
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                      handleVotePoll={handleVotePoll}
+                      convertPollOptionToEvent={convertPollOptionToEvent}
+                    />
+                  )}
+
+                  {activeTab === "collections" && (
+                    <CollectionsView
+                      collections={collections}
+                      activeGroup={activeGroup}
+                      currentUser={currentUser}
+                      userUnitKey={userUnitKey}
+                      userRoleBadge={profile?.role_badge || ""}
+                      groupMembersList={groupMembersList}
+                      canManage={canManage}
+                      isAdmin={isGroupAdmin}
+                      groupCode={activeGroup?.invite_code}
+                      formatHebrewDate={formatHebrewDate}
+                      onCreateCollection={() => openCreateItemModal()}
+                      onEditCollection={openEditItemModal}
+                      onDeleteCollection={handleDeleteItem}
+                      onToggleUnitPaid={toggleCollectionPaid}
+                      onSendUnitReminder={sendCollectionReminder}
+                    />
+                  )}
+
+                  {activeTab === "recommendations" && (
+                    <RecommendationsView
+                      recommendations={recommendations}
+                      currentUser={currentUser}
+                      canManage={canManage}
+                      showExpired={showExpired}
+                      groupCode={activeGroup?.invite_code}
+                      formatHebrewDate={formatHebrewDate}
+                      openCreateItemModal={openCreateItemModal}
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                    />
+                  )}
+
+                  {activeTab === "contacts" && (
+                    <ContactsView
+                      contacts={contacts}
+                      currentUser={currentUser}
+                      canManage={canManage}
+                      groupCode={activeGroup?.invite_code}
+                      openCreateItemModal={openCreateItemModal}
+                      openEditItemModal={openEditItemModal}
+                      handleDeleteItem={handleDeleteItem}
+                    />
+                  )}
+
+                  {activeTab === "tasks" && (
+                    <TasksView
+                      activeGroup={activeGroup}
+                      currentUser={currentUser}
+                      displayName={profile?.display_name}
+                      groupMembersList={groupMembersList}
+                      events={events}
+                    />
+                  )}
+
+                  {activeTab === "maintenance" && (
+                    <MaintenanceView
+                      assets={assets}
+                      canManage={canManage}
+                      openCreateAssetModal={openCreateAssetModal}
+                      openEditAssetModal={openEditAssetModal}
+                      handleDeleteAsset={handleDeleteAsset}
+                      onMarkServicedToday={handleMarkServicedToday}
+                      formatHebrewDate={formatHebrewDate}
+                    />
+                  )}
+
+                  {activeTab === "attendance" &&
+                    activeGroup?.type === "kindergarten" && (
+                      <AttendanceView
+                        activeGroup={activeGroup}
+                        currentUser={currentUser}
+                        userUnitKey={userUnitKey}
+                        groupMembersList={groupMembersList}
+                        isStaffOrAdmin={isStaffOrAdmin}
+                      />
+                    )}
+                </>
               )}
-
-              {activeTab === "exchange" && (
-                <ExchangeView
-                  exchangeItems={
-                    activeGroup?.type === "kindergarten"
-                      ? exchangeOnlyItems
-                      : exchangeItems
-                  }
-                  currentUser={currentUser}
-                  canManage={canManage}
-                  showExpired={showExpired}
-                  groupId={activeGroup?.id}
-                  groupType={activeGroup?.type}
-                  groupCode={activeGroup?.invite_code}
-                  formatHebrewDate={formatHebrewDate}
-                  openCreateItemModal={openCreateItemModal}
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                  toggleExchangeStatus={toggleExchangeStatus}
-                  labels={labels}
-                  onAddBatchItems={handleAddBatchExchangeItems}
-                  mode={
-                    activeGroup?.type === "family" ? "shopping" : "exchange"
-                  }
-                  showRecipes={activeGroup?.type === "family"}
-                />
-              )}
-
-              {activeTab === "supplies" && (
-                <ExchangeView
-                  exchangeItems={suppliesOnlyItems}
-                  currentUser={currentUser}
-                  canManage={isStaffOrAdmin ? () => true : () => false}
-                  canAdd={isStaffOrAdmin}
-                  showExpired={showExpired}
-                  groupId={activeGroup?.id}
-                  groupType={activeGroup?.type}
-                  groupCode={activeGroup?.invite_code}
-                  formatHebrewDate={formatHebrewDate}
-                  openCreateItemModal={() =>
-                    openCreateItemModal({ category: "הצטיידות גן" })
-                  }
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                  toggleExchangeStatus={
-                    isStaffOrAdmin ? toggleExchangeStatus : null
-                  }
-                  labels={{
-                    ...labels,
-                    exchangeActionBtn: "נרכש ✅",
-                    exchangeUndoBtn: "החזר לרשימה",
-                  }}
-                  onAddBatchItems={handleAddBatchExchangeItems}
-                  mode="shopping"
-                  showRecipes={false}
-                />
-              )}
-
-              {activeTab === "events" && (
-                <EventsView
-                  events={events}
-                  activeGroup={activeGroup}
-                  currentUser={currentUser}
-                  groupCode={activeGroup?.invite_code}
-                  groupMembersList={groupMembersList}
-                  canManage={canManage}
-                  showExpired={showExpired}
-                  setShowExpired={setShowExpired}
-                  formatHebrewDate={formatHebrewDate}
-                  getGoogleCalendarUrl={getGoogleCalendarUrl}
-                  downloadIcsFile={downloadIcsFile}
-                  openCreateItemModal={openCreateItemModal}
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                  handleRsvp={handleRsvp}
-                  toggleChecklistItem={toggleChecklistItem}
-                  addInlineChecklistItem={addInlineChecklistItem}
-                  removeInlineChecklistItem={removeInlineChecklistItem}
-                  inlineItemInputs={inlineItemInputs}
-                  setInlineItemInputs={setInlineItemInputs}
-                  sendEventReminder={sendEventReminder}
-                  onToggleReaction={(item, emoji) =>
-                    handleToggleReaction("events", item, emoji)
-                  }
-                />
-              )}
-
-              {activeTab === "polls" && (
-                <PollsView
-                  polls={polls}
-                  currentUser={currentUser}
-                  canManage={canManage}
-                  showExpired={showExpired}
-                  groupCode={activeGroup?.invite_code}
-                  setShowExpired={setShowExpired}
-                  formatHebrewDate={formatHebrewDate}
-                  openCreateItemModal={openCreateItemModal}
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                  handleVotePoll={handleVotePoll}
-                  convertPollOptionToEvent={convertPollOptionToEvent}
-                />
-              )}
-
-              {activeTab === "collections" && (
-                <CollectionsView
-                  collections={collections}
-                  activeGroup={activeGroup}
-                  currentUser={currentUser}
-                  userUnitKey={userUnitKey}
-                  userRoleBadge={profile?.role_badge || ""}
-                  groupMembersList={groupMembersList}
-                  canManage={canManage}
-                  isAdmin={isGroupAdmin}
-                  groupCode={activeGroup?.invite_code}
-                  formatHebrewDate={formatHebrewDate}
-                  onCreateCollection={() => openCreateItemModal()}
-                  onEditCollection={openEditItemModal}
-                  onDeleteCollection={handleDeleteItem}
-                  onToggleUnitPaid={toggleCollectionPaid}
-                  onSendUnitReminder={sendCollectionReminder}
-                />
-              )}
-
-              {activeTab === "recommendations" && (
-                <RecommendationsView
-                  recommendations={recommendations}
-                  currentUser={currentUser}
-                  canManage={canManage}
-                  showExpired={showExpired}
-                  groupCode={activeGroup?.invite_code}
-                  formatHebrewDate={formatHebrewDate}
-                  openCreateItemModal={openCreateItemModal}
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                />
-              )}
-
-              {activeTab === "contacts" && (
-                <ContactsView
-                  contacts={contacts}
-                  currentUser={currentUser}
-                  canManage={canManage}
-                  groupCode={activeGroup?.invite_code}
-                  openCreateItemModal={openCreateItemModal}
-                  openEditItemModal={openEditItemModal}
-                  handleDeleteItem={handleDeleteItem}
-                />
-              )}
-
-              {activeTab === "tasks" && (
-                <TasksView
-                  activeGroup={activeGroup}
-                  currentUser={currentUser}
-                  displayName={profile?.display_name}
-                  groupMembersList={groupMembersList}
-                  events={events}
-                />
-              )}
-
-              {activeTab === "maintenance" && (
-                <MaintenanceView
-                  assets={assets}
-                  canManage={canManage}
-                  openCreateAssetModal={openCreateAssetModal}
-                  openEditAssetModal={openEditAssetModal}
-                  handleDeleteAsset={handleDeleteAsset}
-                  onMarkServicedToday={handleMarkServicedToday}
-                  formatHebrewDate={formatHebrewDate}
-                />
-              )}
-
-              {activeTab === "attendance" &&
-                activeGroup?.type === "kindergarten" && (
-                  <AttendanceView
-                    activeGroup={activeGroup}
-                    currentUser={currentUser}
-                    userUnitKey={userUnitKey}
-                    groupMembersList={groupMembersList}
-                    isStaffOrAdmin={isStaffOrAdmin}
-                  />
-                )}
             </main>
           )}
         </div>
@@ -3969,16 +4186,45 @@ function AppContent() {
                     );
                     if (!tabObj) return null;
                     const TabIcon = tabObj.icon;
+                    const isAdminOnly = groupAdminOnlyTabs.includes(tabObj.id);
+
                     return (
                       <div
                         key={tabObj.id}
-                        className="flex items-center justify-between text-xs text-slate-700 bg-white p-2 rounded-xl border border-slate-200 shadow-sm"
+                        className="flex items-center justify-between text-xs text-slate-700 bg-white p-2 rounded-xl border border-slate-200 shadow-sm gap-1.5"
                       >
-                        <span className="font-bold flex items-center gap-1.5">
-                          <TabIcon size={14} className="text-indigo-600" />{" "}
-                          {tabObj.label}
+                        <span className="font-bold flex items-center gap-1.5 min-w-0 truncate">
+                          <TabIcon
+                            size={14}
+                            className="text-indigo-600 shrink-0"
+                          />{" "}
+                          <span className="truncate">{tabObj.label}</span>
                         </span>
-                        <div className="flex items-center gap-1">
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGroupAdminOnlyTabs((prev) =>
+                                prev.includes(tabObj.id)
+                                  ? prev.filter((id) => id !== tabObj.id)
+                                  : [...prev, tabObj.id],
+                              )
+                            }
+                            className={`px-1.5 py-1 rounded-lg transition text-[10px] font-bold border ${
+                              isAdminOnly
+                                ? "bg-amber-100 text-amber-800 border-amber-300"
+                                : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
+                            }`}
+                            title={
+                              isAdminOnly
+                                ? "גלוי למנהלים בלבד (לחץ לשחרר לכולם)"
+                                : "גלוי לכולם (לחץ להגביל למנהלים בלבד)"
+                            }
+                          >
+                            {isAdminOnly ? "🔒 מנהלים" : "🌐 כולם"}
+                          </button>
+
                           <button
                             type="button"
                             disabled={index === 0}
@@ -4020,6 +4266,9 @@ function AppContent() {
                                 groupEnabledTabs.filter(
                                   (id) => id !== tabObj.id,
                                 ),
+                              );
+                              setGroupAdminOnlyTabs((prev) =>
+                                prev.filter((id) => id !== tabObj.id),
                               );
                             }}
                             className="text-rose-500 hover:text-rose-700 p-1.5 hover:bg-rose-50 rounded-lg transition"
