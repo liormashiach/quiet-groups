@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import {
   Megaphone,
@@ -6,6 +6,8 @@ import {
   Calendar,
   Sparkles,
   Check,
+  ChevronsUpDown,
+  Search,
   Plus,
   Users,
   Trash2,
@@ -48,6 +50,186 @@ import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
 import { TRANSLATIONS } from "./i18n/translations";
 import AttendanceView from "./components/AttendanceView";
 import WeeklySummaryModal from "./components/WeeklySummaryModal";
+
+const GROUP_TYPE_EMOJI = {
+  kindergarten: "🧸",
+  building: "🏢",
+  family: "🏠",
+  general: "👥",
+};
+
+function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const filteredGroups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter(
+      (g) =>
+        (g.name || "").toLowerCase().includes(q) ||
+        (g.subtitle || "").toLowerCase().includes(q),
+    );
+  }, [groups, query]);
+
+  if (!activeGroup || groups.length === 0) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="החלף קבוצה"
+        className="w-full mt-2 bg-white text-indigo-950 rounded-2xl px-3.5 py-2.5 shadow-sm border border-indigo-200/80 flex items-center justify-between gap-2 hover:bg-indigo-50/70 transition"
+      >
+        <div className={`min-w-0 ${isRTL ? "text-right" : "text-left"}`}>
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm shrink-0">
+              {GROUP_TYPE_EMOJI[activeGroup.type] || "📁"}
+            </span>
+            <span className="font-extrabold text-sm truncate">
+              {activeGroup.name}
+            </span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${
+                activeGroup.myRole === "admin"
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-indigo-100 text-indigo-700"
+              }`}
+            >
+              {activeGroup.myRole === "admin"
+                ? t("common.admin")
+                : t("common.member")}
+            </span>
+          </div>
+          {activeGroup.subtitle && (
+            <div className="text-[11px] text-slate-500 truncate mt-0.5">
+              {activeGroup.subtitle}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0 text-indigo-600">
+          <span className="text-[11px] font-bold bg-indigo-50 px-2 py-0.5 rounded-lg">
+            {groups.length}
+          </span>
+          <ChevronsUpDown size={16} />
+        </div>
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => {
+            setOpen(false);
+            setQuery("");
+          }}
+        >
+          <div
+            dir={isRTL ? "rtl" : "ltr"}
+            className="w-full max-w-md bg-white text-slate-800 rounded-t-3xl sm:rounded-3xl p-4 shadow-2xl space-y-3 max-h-[80vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <div className="font-bold text-sm">
+                מעבר בין קבוצות ({groups.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setQuery("");
+                }}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {groups.length > 4 && (
+              <div className="relative">
+                <Search
+                  size={14}
+                  className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${
+                    isRTL ? "right-3" : "left-3"
+                  }`}
+                />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="חיפוש קבוצה או תיאור..."
+                  className={`w-full border border-slate-200 rounded-xl py-2 text-xs ${
+                    isRTL ? "pr-8 pl-3" : "pl-8 pr-3"
+                  }`}
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5 overflow-y-auto">
+              {filteredGroups.map((g) => {
+                const isSelected = g.id === activeGroup.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectGroup(g);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-2 transition ${
+                      isRTL ? "text-right" : "text-left"
+                    } ${
+                      isSelected
+                        ? "bg-indigo-50 border-indigo-400"
+                        : "bg-white border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span>{GROUP_TYPE_EMOJI[g.type] || "📁"}</span>
+                        <span className="font-bold text-sm text-slate-900 truncate">
+                          {g.name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {g.subtitle || "—"}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                          g.myRole === "admin"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {g.myRole === "admin"
+                          ? t("common.admin")
+                          : t("common.member")}
+                      </span>
+                      {isSelected && (
+                        <Check size={16} className="text-indigo-600" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+
+              {filteredGroups.length === 0 && (
+                <div className="text-center text-xs text-slate-400 py-6">
+                  לא נמצאו קבוצות תואמות
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 function AppContent() {
   const { lang, toggleLang, isRTL, t } = useLanguage();
@@ -177,7 +359,6 @@ function AppContent() {
   const [formAssetLastDate, setFormAssetLastDate] = useState("");
   const [formAssetNotes, setFormAssetNotes] = useState("");
 
-  // זיהוי שיוך המשתמש הנוכחי בקבוצה הפעילה מתוך group_members
   const currentMembership = groupMembersList.find(
     (m) => m.user_id === session?.user?.id,
   );
@@ -208,7 +389,6 @@ function AppContent() {
     { id: "attendance", label: "נוכחות", icon: UserCheck },
   ];
 
-  // חישוב לשוניות מותרות למעלה (לפני ה-hooks) כדי למנוע שגיאות Rules of Hooks ו-TDZ
   const adminOnlyTabs = Array.isArray(activeGroup?.admin_only_tabs)
     ? activeGroup.admin_only_tabs
     : [];
@@ -232,7 +412,6 @@ function AppContent() {
         ? resolvedTabs
         : resolvedTabs.filter((id) => id !== "attendance");
 
-    // חבר רגיל לא יראה לשוניות שסומנו "למנהלים בלבד"
     return isGroupAdmin
       ? typeFiltered
       : typeFiltered.filter((id) => !adminOnlyTabs.includes(id));
@@ -241,7 +420,6 @@ function AppContent() {
   const adminOnlyKey = JSON.stringify(adminOnlyTabs);
   const enabledTabsKey = JSON.stringify(activeGroupEnabledTabs);
 
-  // קריאת פרמטרים מה-URL בעת כניסה מקישור שיתוף (Deep Link)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const targetTab = params.get("tab");
@@ -259,7 +437,6 @@ function AppContent() {
     }
   }, []);
 
-  // טעינת נתוני קבוצה בעת מעבר קבוצה
   useEffect(() => {
     const groupId = activeGroup?.id;
     const userId = session?.user?.id;
@@ -278,7 +455,6 @@ function AppContent() {
     fetchNotifications(groupId);
   }, [activeGroup?.id, session?.user?.id]);
 
-  // נרמול activeTab בכל שינוי של הרשאות / לשוניות פעילות / קבוצה
   useEffect(() => {
     if (!activeGroup?.id) return;
     setActiveTab((prevTab) =>
@@ -545,6 +721,7 @@ function AppContent() {
       }
     }
   }
+
   function openCreateAssetModal() {
     setEditingAsset(null);
     setFormAssetName("");
@@ -1602,19 +1779,17 @@ function AppContent() {
       setActiveGroup(updatedGroupFromDb);
     } else {
       const newCode = generateInviteCode();
-      const { data: createdGroup, error: createErr } = await supabase
-        .from("groups")
-        .insert({
-          name: groupName,
-          type: groupType,
-          subtitle: groupSubtitle || "קבוצה שקטה חדשה",
-          members_count: 1,
-          invite_code: newCode,
-          enabled_tabs: tabsToSave,
-          admin_only_tabs: groupAdminOnlyTabs,
-        })
-        .select()
-        .single();
+      const { data: createdGroup, error: createErr } = await supabase.rpc(
+        "create_group_with_admin",
+        {
+          p_name: groupName,
+          p_type: groupType,
+          p_subtitle: groupSubtitle || "קבוצה שקטה חדשה",
+          p_invite_code: newCode,
+          p_enabled_tabs: tabsToSave,
+          p_admin_only_tabs: groupAdminOnlyTabs,
+        },
+      );
 
       if (createErr) {
         alert("שגיאה ביצירת קבוצה: " + createErr.message);
@@ -1622,11 +1797,6 @@ function AppContent() {
       }
 
       if (createdGroup) {
-        await supabase.from("group_members").insert({
-          group_id: createdGroup.id,
-          user_id: session.user.id,
-          role: "admin",
-        });
         const groupWithRole = {
           ...createdGroup,
           enabled_tabs: tabsToSave,
@@ -2607,7 +2777,7 @@ function AppContent() {
         <div>
           {/* Header */}
           <header className="bg-indigo-600 text-white p-4 shadow-md sticky top-0 z-20">
-            <div className="flex justify-between items-center mb-2">
+            <div className="flex justify-between items-center gap-2 mb-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   onClick={openProfileModal}
@@ -2728,34 +2898,21 @@ function AppContent() {
               </div>
             </div>
 
-            {groups.length > 0 && (
-              <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
-                {groups.map((g) => (
-                  <button
-                    key={g.id}
-                    onClick={() => setActiveGroup(g)}
-                    className={`min-w-35 flex-1 py-2 px-3 rounded-xl ${isRTL ? "text-right" : "text-left"} transition border ${
-                      activeGroup?.id === g.id
-                        ? "bg-white text-indigo-900 font-bold border-white shadow-sm"
-                        : "bg-indigo-700/50 text-indigo-100 border-indigo-500/40 hover:bg-indigo-700"
-                    }`}
-                  >
-                    <div className="text-sm truncate">{g.name}</div>
-                    <div className="text-[11px] opacity-75 truncate">
-                      {g.subtitle}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
+            <GroupSwitcher
+              groups={groups}
+              activeGroup={activeGroup}
+              onSelectGroup={setActiveGroup}
+              isRTL={isRTL}
+              t={t}
+            />
 
             {activeGroup && (
               <div className="mt-2.5 pt-2 border-t border-indigo-500/40 space-y-2 text-xs">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex justify-between items-center gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <button
                       onClick={copyInviteCode}
-                      className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition"
+                      className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition shrink-0"
                     >
                       <KeyRound size={11} className="text-amber-300" />
                       <span className="font-mono font-bold">
@@ -2771,11 +2928,13 @@ function AppContent() {
 
                     <button
                       onClick={shareInviteWhatsApp}
-                      className="flex items-center gap-1 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 px-2 py-1 rounded-lg transition"
+                      className="flex items-center gap-1 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 px-2 py-1 rounded-lg transition shrink-0"
                     >
                       <Share2 size={11} /> {t("common.share")}
                     </button>
+                  </div>
 
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={openGroupMembersModal}
                       className="flex items-center gap-1 bg-indigo-700/70 hover:bg-indigo-700 px-2 py-1 rounded-lg transition"
@@ -2783,24 +2942,26 @@ function AppContent() {
                       <Users size={11} className="text-indigo-200" />{" "}
                       {t("common.members", { count: totalMembersCount })}
                     </button>
-                  </div>
 
-                  {isGroupAdmin && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={openEditGroupModal}
-                        className="p-1 hover:bg-indigo-500 rounded-lg"
-                      >
-                        <Settings2 size={13} />
-                      </button>
-                      <button
-                        onClick={handleDeleteGroup}
-                        className="p-1 hover:bg-rose-500/80 rounded-lg"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  )}
+                    {isGroupAdmin && (
+                      <>
+                        <button
+                          onClick={openEditGroupModal}
+                          className="p-1 hover:bg-indigo-500 rounded-lg"
+                          title="עריכת קבוצה"
+                        >
+                          <Settings2 size={13} />
+                        </button>
+                        <button
+                          onClick={handleDeleteGroup}
+                          className="p-1 hover:bg-rose-500/80 rounded-lg"
+                          title="מחיקת קבוצה"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Executive KPI Bar */}
