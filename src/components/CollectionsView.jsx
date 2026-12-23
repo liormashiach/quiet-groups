@@ -20,14 +20,7 @@ import {
   FileImage,
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
-
-const PAYMENT_METHODS = [
-  { id: "bit", label: "Bit" },
-  { id: "paybox", label: "PayBox" },
-  { id: "bank_transfer", label: "העברה בנקאית" },
-  { id: "check", label: "צ'ק" },
-  { id: "cash", label: "מזומן" },
-];
+import { useLanguage } from "../i18n/LanguageContext";
 
 export default function CollectionsView({
   collections = [],
@@ -46,6 +39,16 @@ export default function CollectionsView({
   onToggleUnitPaid,
   onSendUnitReminder,
 }) {
+  const { t, isRTL } = useLanguage();
+
+  const paymentMethods = [
+    { id: "bit", label: t("collections.methodBit") },
+    { id: "paybox", label: t("collections.methodPaybox") },
+    { id: "bank_transfer", label: t("collections.methodBankTransfer") },
+    { id: "check", label: t("collections.methodCheck") },
+    { id: "cash", label: t("collections.methodCash") },
+  ];
+
   const [selectedUnitByCol, setSelectedUnitByCol] = useState({});
   const [remindedColIds, setRemindedColIds] = useState({});
   const [localProofsByCol, setLocalProofsByCol] = useState({});
@@ -63,10 +66,10 @@ export default function CollectionsView({
 
   const unitLabelNoun =
     activeGroup?.type === "building"
-      ? "דירה"
+      ? t("collections.unitApartment")
       : activeGroup?.type === "kindergarten"
-        ? "ילד/ה"
-        : "יחידה";
+        ? t("collections.unitChild")
+        : t("collections.unitDefault");
 
   function getGroupUnits() {
     const unitsMap = new Map();
@@ -74,7 +77,8 @@ export default function CollectionsView({
     const billableMembers = groupMembersList.filter((m) => m.role !== "admin");
 
     billableMembers.forEach((m) => {
-      const displayName = m.profiles?.display_name || "חבר קבוצה";
+      const displayName =
+        m.profiles?.display_name || t("collections.fallbackMember");
       const unitKey = (
         m.unit_key ||
         m.profiles?.role_badge ||
@@ -146,14 +150,25 @@ export default function CollectionsView({
   function sendPersonalWhatsAppReminder(col, unitName) {
     const amountPerUnit = Number(col.amount) || 0;
     const duePart = col.due_date
-      ? ` (לתאריך יעד: ${formatHebrewDate ? formatHebrewDate(col.due_date) : col.due_date})`
+      ? t("collections.whatsappDuePart", {
+          date: formatHebrewDate
+            ? formatHebrewDate(col.due_date)
+            : col.due_date,
+        })
       : "";
     const linkPart = col.payment_link
-      ? `\nלתשלום מהיר: ${col.payment_link}`
+      ? t("collections.whatsappLinkPart", { link: col.payment_link })
       : "";
     const groupPart = activeGroup?.name ? ` (${activeGroup.name})` : "";
 
-    const msg = `היי! תזכורת נעימה לגבי *${col.title}*${groupPart} עבור *${unitName}* — סכום לתשלום: *${amountPerUnit} ₪*${duePart}.${linkPart}`;
+    const msg = t("collections.whatsappReminderMsg", {
+      title: col.title,
+      group: groupPart,
+      unit: unitName,
+      amount: amountPerUnit,
+      due: duePart,
+      link: linkPart,
+    });
     window.open(
       `https://wa.me/?text=${encodeURIComponent(msg)}`,
       "_blank",
@@ -304,7 +319,6 @@ export default function CollectionsView({
     );
 
     if (periodFilter === "current") {
-      // מציג את החודש הנוכחי + חיובים פתוחים שמועדם כבר עבר
       return (
         colMonth === currentMonthPrefix ||
         (colMonth < currentMonthPrefix && hasUnpaid)
@@ -320,12 +334,10 @@ export default function CollectionsView({
     return (
       <div
         className="text-center py-8 px-4 bg-white rounded-2xl border border-dashed border-slate-300 space-y-3"
-        dir="rtl"
+        dir={isRTL ? "rtl" : "ltr"}
       >
         <Wallet size={28} className="mx-auto text-slate-400" />
-        <p className="text-xs text-slate-500">
-          אין כרגע בקשות גבייה פעילות בקבוצה.
-        </p>
+        <p className="text-xs text-slate-500">{t("collections.emptyActive")}</p>
         {canCreate && onCreateCollection && (
           <button
             type="button"
@@ -333,7 +345,7 @@ export default function CollectionsView({
             className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition"
           >
             <Plus size={15} />
-            פתיחת גבייה חדשה
+            {t("collections.openNew")}
           </button>
         )}
       </div>
@@ -341,16 +353,16 @@ export default function CollectionsView({
   }
 
   return (
-    <div className="space-y-4" dir="rtl">
+    <div className="space-y-4" dir={isRTL ? "rtl" : "ltr"}>
       {canCreate && onCreateCollection && (
-        <div className="flex justify-end">
+        <div className={`flex ${isRTL ? "justify-end" : "justify-start"}`}>
           <button
             type="button"
             onClick={onCreateCollection}
             className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition"
           >
             <Plus size={15} />
-            גבייה חדשה
+            {t("collections.newShort")}
           </button>
         </div>
       )}
@@ -358,9 +370,12 @@ export default function CollectionsView({
       {/* סרגל סינון תקופה */}
       <div className="flex gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs text-[11px] font-bold">
         {[
-          { id: "current", label: "החודש / רלוונטי" },
-          { id: "future", label: "עתידיים" },
-          { id: "all", label: `הכל (${collections.length})` },
+          { id: "current", label: t("collections.periodCurrent") },
+          { id: "future", label: t("collections.periodFuture") },
+          {
+            id: "all",
+            label: t("collections.periodAll", { count: collections.length }),
+          },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -380,14 +395,14 @@ export default function CollectionsView({
       {visibleCollections.length === 0 ? (
         <div className="text-center py-8 px-4 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
           <p className="text-xs text-slate-500">
-            אין חיובים להצגה בתקופה שנבחרה.
+            {t("collections.emptyPeriod")}
           </p>
           <button
             type="button"
             onClick={() => setPeriodFilter("all")}
             className="text-xs text-indigo-600 font-bold hover:underline"
           >
-            הצג את כל החיובים ({collections.length})
+            {t("collections.showAllPeriod", { count: collections.length })}
           </button>
         </div>
       ) : (
@@ -434,6 +449,12 @@ export default function CollectionsView({
           const hasInstallmentInfo =
             col.installment_number && col.total_installments;
 
+          const dueSuffix = col.due_date
+            ? t("collections.shareDueSuffix", {
+                date: formatHebrewDate(col.due_date),
+              })
+            : "";
+
           return (
             <div
               key={col.id}
@@ -443,17 +464,24 @@ export default function CollectionsView({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-2.5 py-0.5 rounded-lg">
-                      {amountPerUnit} ₪ ל{unitLabelNoun}
+                      {t("collections.amountPerUnit", {
+                        amount: amountPerUnit,
+                        unit: unitLabelNoun,
+                      })}
                     </span>
                     {hasInstallmentInfo && (
                       <span className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-lg">
-                        תשלום {col.installment_number} /{" "}
-                        {col.total_installments}
+                        {t("collections.installmentBadge", {
+                          current: col.installment_number,
+                          total: col.total_installments,
+                        })}
                       </span>
                     )}
                     {col.due_date && (
                       <span className="text-[11px] text-slate-500">
-                        יעד: {formatHebrewDate(col.due_date)}
+                        {t("collections.duePrefix", {
+                          date: formatHebrewDate(col.due_date),
+                        })}
                       </span>
                     )}
                   </div>
@@ -461,7 +489,7 @@ export default function CollectionsView({
                     {col.title}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    נפתח ע״י {col.creator}
+                    {t("collections.createdBy", { creator: col.creator })}
                   </p>
                 </div>
 
@@ -472,14 +500,14 @@ export default function CollectionsView({
                       shareToWhatsApp({
                         type: "collection",
                         title: col.title,
-                        details: `סכום לגבייה: ${col.amount} ₪${col.due_date ? ` | יעד: ${formatHebrewDate(col.due_date)}` : ""}`,
+                        details: `${t("collections.shareDetails", { amount: col.amount })}${dueSuffix}`,
                         groupCode,
                         tab: "collections",
                         itemId: col.id,
                       })
                     }
                     className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
-                    title="שתף גבייה בוואטסאפ"
+                    title={t("collections.shareTitle")}
                   >
                     <Share2 size={14} />
                   </button>
@@ -490,7 +518,7 @@ export default function CollectionsView({
                         type="button"
                         onClick={() => onEditCollection(col)}
                         className="p-1 text-slate-400 hover:text-indigo-600"
-                        title="ערוך גבייה"
+                        title={t("collections.editTitle")}
                       >
                         <Edit2 size={14} />
                       </button>
@@ -500,7 +528,7 @@ export default function CollectionsView({
                           onDeleteCollection("collections", col.id)
                         }
                         className="p-1 text-slate-400 hover:text-rose-600"
-                        title="מחק גבייה"
+                        title={t("collections.deleteTitle")}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -513,10 +541,15 @@ export default function CollectionsView({
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1.5">
                 <div className="flex justify-between text-xs font-bold text-slate-700">
                   <span>
-                    שולמו {paidUnits.length} מתוך {totalUnitsCount}{" "}
-                    {unitLabelNoun === "דירה" ? "דירות" : "יחידות"} (
-                    {progressPct}
-                    %)
+                    {t("collections.progressLabel", {
+                      paid: paidUnits.length,
+                      total: totalUnitsCount,
+                      units:
+                        activeGroup?.type === "building"
+                          ? t("collections.unitsApartmentPlural")
+                          : t("collections.unitsDefaultPlural"),
+                      pct: progressPct,
+                    })}
                   </span>
                   <span className="text-emerald-700">
                     {totalCollected.toLocaleString()} /{" "}
@@ -536,7 +569,7 @@ export default function CollectionsView({
                 {allUnits.length > 1 && (
                   <div className="flex items-center justify-between gap-2 text-xs bg-indigo-50/50 px-3 py-2 rounded-xl border border-indigo-100">
                     <span className="font-bold text-slate-600">
-                      תשלום עבור {unitLabelNoun}:
+                      {t("collections.payForUnit", { unit: unitLabelNoun })}
                     </span>
                     <select
                       value={chosenUnit}
@@ -564,12 +597,18 @@ export default function CollectionsView({
                       className="text-emerald-600 shrink-0"
                     />
                     <span>
-                      התשלום עבור <strong>{chosenUnit}</strong> אושר
+                      {t("collections.paidConfirmed", { unit: chosenUnit })}
                       {chosenUnitPayer && chosenUnitPayer !== chosenUnit
-                        ? ` (סומן ע״י ${chosenUnitPayer})`
+                        ? t("collections.paidBySuffix", {
+                            payer: chosenUnitPayer,
+                          })
                         : ""}
                       {chosenUnitProof?.method
-                        ? ` • ${PAYMENT_METHODS.find((m) => m.id === chosenUnitProof.method)?.label || chosenUnitProof.method}`
+                        ? ` • ${
+                            paymentMethods.find(
+                              (m) => m.id === chosenUnitProof.method,
+                            )?.label || chosenUnitProof.method
+                          }`
                         : ""}
                       .
                     </span>
@@ -581,8 +620,7 @@ export default function CollectionsView({
                     <span className="flex items-center gap-1.5">
                       <Clock size={14} className="text-amber-600 shrink-0" />
                       <span>
-                        דווח תשלום עבור <strong>{chosenUnit}</strong> — ממתין
-                        לאישור המנהלת
+                        {t("collections.pendingBanner", { unit: chosenUnit })}
                       </span>
                     </span>
                     {canManage(col.creator) && (
@@ -591,7 +629,7 @@ export default function CollectionsView({
                         onClick={() => handleApproveProof(col, chosenUnit)}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0"
                       >
-                        אשר עכשיו
+                        {t("collections.approveNow")}
                       </button>
                     )}
                   </div>
@@ -605,7 +643,7 @@ export default function CollectionsView({
                       rel="noopener noreferrer"
                       className="flex-1 min-w-32 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
                     >
-                      <ExternalLink size={14} /> לתשלום ב-Bit / PayBox
+                      <ExternalLink size={14} /> {t("collections.payLink")}
                     </a>
                   )}
 
@@ -624,10 +662,10 @@ export default function CollectionsView({
                   >
                     <Check size={14} />
                     {isChosenUnitPaid
-                      ? `שולם (${chosenUnit}) • בטל`
+                      ? t("collections.paidToggleUndo", { unit: chosenUnit })
                       : isChosenPending
-                        ? `ממתין לאישור (${chosenUnit})`
-                        : `שילמתי + אסמכתא (${chosenUnit})`}
+                        ? t("collections.pendingToggle", { unit: chosenUnit })
+                        : t("collections.payAndProof", { unit: chosenUnit })}
                   </button>
                 </div>
               </div>
@@ -637,8 +675,8 @@ export default function CollectionsView({
                 <div className="pt-3 border-t border-slate-100 space-y-2.5">
                   <div className="flex justify-between items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                      <Users size={13} className="text-indigo-600" /> מעקב לפי{" "}
-                      {unitLabelNoun}:
+                      <Users size={13} className="text-indigo-600" />{" "}
+                      {t("collections.trackingTitle", { unit: unitLabelNoun })}
                     </span>
 
                     {unpaidUnits.length > 0 && (
@@ -661,8 +699,10 @@ export default function CollectionsView({
                       >
                         <Bell size={11} />
                         {justReminded
-                          ? "תזכורת נשלחה!"
-                          : `תזכורת ל-${unpaidUnits.length} שטרם שילמו`}
+                          ? t("collections.reminderSent")
+                          : t("collections.reminderCount", {
+                              count: unpaidUnits.length,
+                            })}
                       </button>
                     )}
                   </div>
@@ -671,8 +711,10 @@ export default function CollectionsView({
                   {pendingApprovalUnits.length > 0 && (
                     <div className="bg-amber-50/70 p-2.5 rounded-xl border border-amber-200 space-y-2 text-[11px]">
                       <span className="font-bold text-amber-900 flex items-center gap-1">
-                        <ShieldCheck size={13} /> ממתינים לאישור (
-                        {pendingApprovalUnits.length}):
+                        <ShieldCheck size={13} />{" "}
+                        {t("collections.pendingApprovalTitle", {
+                          count: pendingApprovalUnits.length,
+                        })}
                       </span>
                       <div className="space-y-1.5">
                         {pendingApprovalUnits.map((u) => (
@@ -687,10 +729,12 @@ export default function CollectionsView({
                               <div className="text-[10px] text-slate-500 flex items-center gap-1.5 flex-wrap">
                                 {u.proof?.method && (
                                   <span>
-                                    אמצעי:{" "}
-                                    {PAYMENT_METHODS.find(
-                                      (m) => m.id === u.proof.method,
-                                    )?.label || u.proof.method}
+                                    {t("collections.methodPrefix", {
+                                      method:
+                                        paymentMethods.find(
+                                          (m) => m.id === u.proof.method,
+                                        )?.label || u.proof.method,
+                                    })}
                                   </span>
                                 )}
                                 {u.proof?.note && <span>• {u.proof.note}</span>}
@@ -701,7 +745,8 @@ export default function CollectionsView({
                                     rel="noopener noreferrer"
                                     className="text-indigo-600 underline font-bold inline-flex items-center gap-0.5"
                                   >
-                                    <FileImage size={11} /> צפה באסמכתא
+                                    <FileImage size={11} />{" "}
+                                    {t("collections.viewProof")}
                                   </a>
                                 )}
                               </div>
@@ -713,7 +758,7 @@ export default function CollectionsView({
                               }
                               className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0"
                             >
-                              אשר תשלום
+                              {t("collections.approvePayment")}
                             </button>
                           </div>
                         ))}
@@ -725,7 +770,9 @@ export default function CollectionsView({
                     {paidUnits.length > 0 && (
                       <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100 space-y-1">
                         <span className="font-bold text-emerald-800 block">
-                          ✓ שילמו ({paidUnits.length}):
+                          {t("collections.paidListTitle", {
+                            count: paidUnits.length,
+                          })}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {paidUnits.map((u) => (
@@ -746,8 +793,10 @@ export default function CollectionsView({
                     {unpaidUnits.length > 0 ? (
                       <div className="bg-rose-50/50 p-2.5 rounded-xl border border-rose-100 space-y-1.5">
                         <span className="font-bold text-rose-800 flex items-center gap-1">
-                          <AlertCircle size={12} /> טרם שילמו (
-                          {unpaidUnits.length}):
+                          <AlertCircle size={12} />{" "}
+                          {t("collections.unpaidListTitle", {
+                            count: unpaidUnits.length,
+                          })}
                         </span>
                         <div className="space-y-1.5">
                           {unpaidUnits.map((u) => (
@@ -758,8 +807,12 @@ export default function CollectionsView({
                               <span className="text-rose-800 font-bold truncate">
                                 {u.unitName}
                                 {u.isPendingApproval ? (
-                                  <span className="text-[10px] text-amber-700 font-medium mr-1.5">
-                                    (ממתין לאישור)
+                                  <span
+                                    className={`text-[10px] text-amber-700 font-medium ${
+                                      isRTL ? "mr-1.5" : "ml-1.5"
+                                    }`}
+                                  >
+                                    {t("collections.pendingInline")}
                                   </span>
                                 ) : null}
                               </span>
@@ -774,9 +827,15 @@ export default function CollectionsView({
                                     )
                                   }
                                   className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md text-[10px] font-bold inline-flex items-center gap-1 transition"
-                                  title={`שלח תזכורת וואטסאפ אישית עבור ${u.unitName}`}
+                                  title={t(
+                                    "collections.whatsappPersonalTitle",
+                                    {
+                                      unit: u.unitName,
+                                    },
+                                  )}
                                 >
-                                  <MessageCircle size={11} /> וואטסאפ
+                                  <MessageCircle size={11} />{" "}
+                                  {t("collections.whatsappPersonal")}
                                 </button>
                               </div>
                             </div>
@@ -785,8 +844,12 @@ export default function CollectionsView({
                       </div>
                     ) : (
                       <div className="text-center py-2 bg-emerald-50 text-emerald-800 rounded-xl font-bold">
-                        🎉 כל {unitLabelNoun === "דירה" ? "הדירות" : "המשתתפים"}{" "}
-                        שילמו!
+                        {t("collections.allPaidBanner", {
+                          units:
+                            activeGroup?.type === "building"
+                              ? t("collections.unitsApartments")
+                              : t("collections.unitsParticipants"),
+                        })}
                       </div>
                     )}
                   </div>
@@ -803,12 +866,14 @@ export default function CollectionsView({
           <form
             onSubmit={handleSubmitPaymentProof}
             className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-xl border border-slate-100"
-            dir="rtl"
+            dir={isRTL ? "rtl" : "ltr"}
           >
             <div className="flex justify-between items-center border-b pb-2.5">
               <div>
                 <h3 className="font-bold text-sm text-slate-800">
-                  דיווח תשלום — {proofModalData.unitName}
+                  {t("collections.modalTitle", {
+                    unit: proofModalData.unitName,
+                  })}
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {proofModalData.col.title} •{" "}
@@ -826,10 +891,10 @@ export default function CollectionsView({
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 block">
-                אמצעי תשלום
+                {t("collections.paymentMethodLabel")}
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {PAYMENT_METHODS.map((m) => (
+                {paymentMethods.map((m) => (
                   <button
                     key={m.id}
                     type="button"
@@ -848,11 +913,11 @@ export default function CollectionsView({
 
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700 block">
-                הערה / אסמכתא (אופציונלי)
+                {t("collections.noteLabel")}
               </label>
               <input
                 type="text"
-                placeholder="למשל: הועבר היום בבוקר / צ'ק מס׳ 104"
+                placeholder={t("collections.notePlaceholder")}
                 value={paymentNote}
                 onChange={(e) => setPaymentNote(e.target.value)}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
@@ -861,8 +926,8 @@ export default function CollectionsView({
 
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                <Upload size={13} className="text-indigo-600" /> צילום מסך /
-                אסמכתא (אופציונלי)
+                <Upload size={13} className="text-indigo-600" />{" "}
+                {t("collections.proofLabel")}
               </label>
               <input
                 type="file"
@@ -878,14 +943,16 @@ export default function CollectionsView({
                 disabled={uploadingProof}
                 className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-2.5 rounded-xl text-xs font-bold shadow-sm transition"
               >
-                {uploadingProof ? "שולח דיווח..." : "שלח דיווח תשלום"}
+                {uploadingProof
+                  ? t("collections.submittingProof")
+                  : t("collections.submitProof")}
               </button>
               <button
                 type="button"
                 onClick={() => setProofModalData(null)}
                 className="px-4 py-2.5 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold"
               >
-                ביטול
+                {t("collections.cancel")}
               </button>
             </div>
           </form>

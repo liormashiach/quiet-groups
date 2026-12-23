@@ -8,6 +8,7 @@ import {
   Search,
   Clock,
 } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
 
 const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
 
@@ -28,6 +29,7 @@ export default function AnnouncementsView({
   togglePinAnnouncement,
   onToggleReaction,
 }) {
+  const { t, isRTL, lang } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
 
   function isItemExpired(item) {
@@ -59,19 +61,23 @@ export default function AnnouncementsView({
   });
 
   return (
-    <div className="space-y-3" dir="rtl">
+    <div className="space-y-3" dir={isRTL ? "rtl" : "ltr"}>
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search
             size={14}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
+            className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${
+              isRTL ? "right-3" : "left-3"
+            }`}
           />
           <input
             type="text"
-            placeholder="חיפוש בהודעות..."
+            placeholder={t("announcements.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-slate-200 rounded-xl pr-8 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-400"
+            className={`w-full bg-white border border-slate-200 rounded-xl py-1.5 text-xs focus:outline-none focus:border-indigo-400 ${
+              isRTL ? "pr-8 pl-3" : "pl-8 pr-3"
+            }`}
           />
         </div>
 
@@ -80,7 +86,7 @@ export default function AnnouncementsView({
           onClick={() => openCreateItemModal()}
           className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
         >
-          <Plus size={15} /> הודעה חדשה
+          <Plus size={15} /> {t("announcements.newAnnouncement")}
         </button>
       </div>
 
@@ -89,8 +95,8 @@ export default function AnnouncementsView({
           <Megaphone size={26} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
             {searchQuery
-              ? "לא נמצאו הודעות התואמות לחיפוש."
-              : "אין כרגע הודעות פעילות בקבוצה."}
+              ? t("announcements.emptySearch")
+              : t("announcements.emptyDefault")}
           </p>
           {!searchQuery && (
             <button
@@ -98,7 +104,7 @@ export default function AnnouncementsView({
               onClick={() => openCreateItemModal()}
               className="text-xs text-indigo-600 font-bold hover:underline"
             >
-              + פרסם הודעה ראשונה
+              {t("announcements.publishFirst")}
             </button>
           )}
         </div>
@@ -117,13 +123,15 @@ export default function AnnouncementsView({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {pinned && (
                     <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-                      <Pin size={10} /> נעוץ
+                      <Pin size={10} /> {t("announcements.pinned")}
                     </span>
                   )}
                   {ann.expires_at && (
                     <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Clock size={10} /> בתוקף עד{" "}
-                      {formatHebrewDate(ann.expires_at.split("T")[0])}
+                      <Clock size={10} />{" "}
+                      {t("announcements.validUntil", {
+                        date: formatHebrewDate(ann.expires_at.split("T")[0]),
+                      })}
                     </span>
                   )}
                 </div>
@@ -136,7 +144,11 @@ export default function AnnouncementsView({
                       className={`p-1 transition ${
                         pinned ? "text-amber-600" : "hover:text-amber-600"
                       }`}
-                      title={pinned ? "בטל נעיצה" : "נעץ הודעה"}
+                      title={
+                        pinned
+                          ? t("announcements.unpinTitle")
+                          : t("announcements.pinTitle")
+                      }
                     >
                       <Pin size={14} />
                     </button>
@@ -148,7 +160,7 @@ export default function AnnouncementsView({
                         type="button"
                         onClick={() => openEditItemModal(ann)}
                         className="p-1 hover:text-indigo-600"
-                        title="ערוך הודעה"
+                        title={t("announcements.editTitle")}
                       >
                         <Edit2 size={14} />
                       </button>
@@ -158,7 +170,7 @@ export default function AnnouncementsView({
                           handleDeleteItem("announcements", ann.id)
                         }
                         className="p-1 hover:text-rose-600"
-                        title="מחק הודעה"
+                        title={t("announcements.deleteTitle")}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -194,7 +206,9 @@ export default function AnnouncementsView({
                           : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
                       }`}
                       title={
-                        users.length > 0 ? users.join(", ") : `הגב עם ${emoji}`
+                        users.length > 0
+                          ? users.join(", ")
+                          : t("announcements.reactTitle", { emoji })
                       }
                     >
                       <span>{emoji}</span>
@@ -209,10 +223,14 @@ export default function AnnouncementsView({
               </div>
 
               <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
-                <span>פורסם ע״י {ann.author}</span>
+                <span>
+                  {t("announcements.publishedBy", { author: ann.author })}
+                </span>
                 {ann.created_at && (
                   <span>
-                    {new Date(ann.created_at).toLocaleDateString("he-IL")}
+                    {new Date(ann.created_at).toLocaleDateString(
+                      lang === "en" ? "en-US" : "he-IL",
+                    )}
                   </span>
                 )}
               </div>

@@ -9,8 +9,8 @@ import {
   Star,
   MapPin,
   ExternalLink,
-  Play,
 } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
 
 export default function RecommendationsView({
   recommendations = [],
@@ -22,6 +22,7 @@ export default function RecommendationsView({
   openEditItemModal,
   handleDeleteItem,
 }) {
+  const { t, isRTL, lang } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
 
   function isItemExpired(item) {
@@ -65,20 +66,24 @@ export default function RecommendationsView({
     : visibleItems;
 
   return (
-    <div className="space-y-3" dir="rtl">
+    <div className="space-y-3" dir={isRTL ? "rtl" : "ltr"}>
       {/* שורת חיפוש וכפתור הוספה ייעודי */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search
             size={14}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
+            className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${
+              isRTL ? "right-3" : "left-3"
+            }`}
           />
           <input
             type="text"
-            placeholder="חיפוש בהמלצות..."
+            placeholder={t("recommendations.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-slate-200 rounded-xl pr-8 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-400"
+            className={`w-full bg-white border border-slate-200 rounded-xl py-1.5 text-xs focus:outline-none focus:border-indigo-400 ${
+              isRTL ? "pr-8 pl-3" : "pl-8 pr-3"
+            }`}
           />
         </div>
 
@@ -87,7 +92,7 @@ export default function RecommendationsView({
           onClick={() => openCreateItemModal()}
           className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
         >
-          <Plus size={15} /> המלצה חדשה
+          <Plus size={15} /> {t("recommendations.addNew")}
         </button>
       </div>
 
@@ -97,8 +102,8 @@ export default function RecommendationsView({
           <Sparkles size={26} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
             {searchQuery
-              ? "לא נמצאו המלצות התואמות לחיפוש."
-              : "אין כרגע המלצות פעילות בקבוצה."}
+              ? t("recommendations.emptySearch")
+              : t("recommendations.emptyDefault")}
           </p>
           {!searchQuery && (
             <button
@@ -106,7 +111,7 @@ export default function RecommendationsView({
               onClick={() => openCreateItemModal()}
               className="text-xs text-indigo-600 font-bold hover:underline"
             >
-              + הוסף המלצה ראשונה
+              {t("recommendations.addFirst")}
             </button>
           )}
         </div>
@@ -134,8 +139,10 @@ export default function RecommendationsView({
                   )}
                   {rec.expires_at && (
                     <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Clock size={10} /> עד{" "}
-                      {formatHebrewDate(rec.expires_at.split("T")[0])}
+                      <Clock size={10} />{" "}
+                      {t("recommendations.untilDate", {
+                        date: formatHebrewDate(rec.expires_at.split("T")[0]),
+                      })}
                     </span>
                   )}
                 </div>
@@ -146,7 +153,7 @@ export default function RecommendationsView({
                       type="button"
                       onClick={() => openEditItemModal(rec)}
                       className="p-1 hover:text-indigo-600"
-                      title="ערוך המלצה"
+                      title={t("recommendations.editTitle")}
                     >
                       <Edit2 size={14} />
                     </button>
@@ -156,7 +163,7 @@ export default function RecommendationsView({
                         handleDeleteItem("recommendations", rec.id)
                       }
                       className="p-1 hover:text-rose-600"
-                      title="מחק המלצה"
+                      title={t("recommendations.deleteTitle")}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -195,17 +202,21 @@ export default function RecommendationsView({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-xs"
                     >
-                      <ExternalLink size={13} /> פתח קישור / צפייה
+                      <ExternalLink size={13} /> {t("recommendations.openLink")}
                     </a>
                   </div>
                 )
               )}
 
               <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-100 flex justify-between items-center">
-                <span>הומלץ ע״י {rec.author}</span>
+                <span>
+                  {t("recommendations.recommendedBy", { author: rec.author })}
+                </span>
                 {rec.created_at && (
                   <span>
-                    {new Date(rec.created_at).toLocaleDateString("he-IL")}
+                    {new Date(rec.created_at).toLocaleDateString(
+                      lang === "en" ? "en-US" : "he-IL",
+                    )}
                   </span>
                 )}
               </div>

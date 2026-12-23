@@ -380,7 +380,7 @@ function AppContent() {
   const ALL_TABS_CONFIG = [
     { id: "announcements", label: t("tabs.announcements"), icon: Megaphone },
     { id: "exchange", label: t("tabs.exchange"), icon: Repeat },
-    { id: "supplies", label: "הצטיידות", icon: ShoppingCart },
+    { id: "supplies", label: t("tabs.supplies"), icon: ShoppingCart },
     { id: "events", label: t("tabs.events"), icon: Calendar },
     { id: "polls", label: t("tabs.polls"), icon: BarChart2 },
     { id: "collections", label: t("tabs.collections"), icon: Wallet },
@@ -388,7 +388,7 @@ function AppContent() {
     { id: "contacts", label: t("tabs.contacts"), icon: Phone },
     { id: "tasks", label: t("tabs.tasks"), icon: Check },
     { id: "maintenance", label: t("tabs.maintenance"), icon: Wrench },
-    { id: "attendance", label: "נוכחות", icon: UserCheck },
+    { id: "attendance", label: t("tabs.attendance"), icon: UserCheck },
   ];
 
   const adminOnlyTabs = Array.isArray(activeGroup?.admin_only_tabs)
@@ -2954,88 +2954,108 @@ function AppContent() {
                 </div>
 
                 {/* Executive KPI Bar */}
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  <div
-                    onClick={() =>
-                      setActiveTab(
-                        activeGroupEnabledTabs.includes("supplies")
-                          ? "supplies"
-                          : "exchange",
-                      )
-                    }
-                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-indigo-300 transition"
-                  >
-                    <div className="text-[10px] text-slate-400 font-bold">
-                      {activeGroup?.type === "kindergarten"
-                        ? "🛒 הצטיידות"
-                        : t("kpi.shopping")}
-                    </div>
-                    <div className="text-base font-extrabold text-indigo-600 mt-0.5">
-                      {
-                        (activeGroup?.type === "kindergarten"
-                          ? suppliesOnlyItems
-                          : exchangeItems
-                        ).filter((item) => {
-                          const isExpired =
-                            item?.expires_at &&
-                            new Date(item.expires_at) < new Date();
-                          if (isExpired) return false;
+                {(() => {
+                  const isAvailableItem = (item) => {
+                    const isExpired =
+                      item?.expires_at &&
+                      new Date(item.expires_at) < new Date();
+                    if (isExpired) return false;
 
-                          const status = (item.status || "").toLowerCase();
-                          const isTaken =
-                            status === "taken" ||
-                            status === "claimed" ||
-                            status === "reserved" ||
-                            status === "bought" ||
-                            Boolean(item.reserved_by) ||
-                            Boolean(item.claimed_by);
-                          return !isTaken;
-                        }).length
-                      }
-                    </div>
-                  </div>
+                    const status = (item.status || "").toLowerCase();
+                    const isTaken =
+                      status === "taken" ||
+                      status === "claimed" ||
+                      status === "reserved" ||
+                      status === "bought" ||
+                      Boolean(item.reserved_by) ||
+                      Boolean(item.claimed_by);
+                    return !isTaken;
+                  };
 
-                  <div
-                    onClick={() => setActiveTab("events")}
-                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-emerald-300 transition"
-                  >
-                    <div className="text-[10px] text-slate-400 font-bold">
-                      {t("kpi.events")}
-                    </div>
-                    <div className="text-base font-extrabold text-emerald-600 mt-0.5">
-                      {events.length}
-                    </div>
-                  </div>
+                  const showSuppliesKpi =
+                    activeGroup?.type === "kindergarten" &&
+                    activeGroupEnabledTabs.includes("supplies");
+                  const showExchangeKpi =
+                    !showSuppliesKpi &&
+                    activeGroupEnabledTabs.includes("exchange");
 
-                  <div
-                    onClick={() => setActiveTab("tasks")}
-                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-amber-300 transition"
-                  >
-                    <div className="text-[10px] text-slate-400 font-bold">
-                      {t("kpi.tasks")}
-                    </div>
-                    <div className="text-base font-extrabold text-amber-600 mt-0.5">
-                      {
-                        tasks.filter((taskItem) => {
-                          const status = (taskItem.status || "").toLowerCase();
-                          return status !== "done" && status !== "completed";
-                        }).length
-                      }
-                    </div>
-                  </div>
+                  const kpiCards = [
+                    (showSuppliesKpi || showExchangeKpi) && {
+                      id: "shopping",
+                      targetTab: showSuppliesKpi ? "supplies" : "exchange",
+                      label: showSuppliesKpi
+                        ? t("kpi.supplies")
+                        : activeGroup?.type === "family"
+                          ? t("kpi.shopping")
+                          : t("kpi.exchange"),
+                      value: (showSuppliesKpi
+                        ? suppliesOnlyItems
+                        : exchangeItems
+                      ).filter(isAvailableItem).length,
+                      valueClass: "text-indigo-600",
+                      hoverClass: "hover:border-indigo-300",
+                    },
+                    activeGroupEnabledTabs.includes("events") && {
+                      id: "events",
+                      targetTab: "events",
+                      label: t("kpi.events"),
+                      value: events.length,
+                      valueClass: "text-emerald-600",
+                      hoverClass: "hover:border-emerald-300",
+                    },
+                    activeGroupEnabledTabs.includes("tasks") && {
+                      id: "tasks",
+                      targetTab: "tasks",
+                      label: t("kpi.tasks"),
+                      value: tasks.filter((taskItem) => {
+                        const status = (taskItem.status || "").toLowerCase();
+                        return status !== "done" && status !== "completed";
+                      }).length,
+                      valueClass: "text-amber-600",
+                      hoverClass: "hover:border-amber-300",
+                    },
+                    activeGroupEnabledTabs.includes("maintenance") && {
+                      id: "maintenance",
+                      targetTab: "maintenance",
+                      label: t("kpi.maintenance"),
+                      value: assets.length,
+                      valueClass: "text-rose-600",
+                      hoverClass: "hover:border-rose-300",
+                    },
+                  ].filter(Boolean);
 
-                  <div
-                    onClick={() => setActiveTab("maintenance")}
-                    className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer hover:border-rose-300 transition"
-                  >
-                    <div className="text-[10px] text-slate-400 font-bold">
-                      {t("kpi.maintenance")}
+                  if (kpiCards.length === 0) return null;
+
+                  const gridColsClass =
+                    kpiCards.length === 1
+                      ? "grid-cols-1"
+                      : kpiCards.length === 2
+                        ? "grid-cols-2"
+                        : kpiCards.length === 3
+                          ? "grid-cols-3"
+                          : "grid-cols-4";
+
+                  return (
+                    <div className={`grid ${gridColsClass} gap-2 pt-1`}>
+                      {kpiCards.map((card) => (
+                        <div
+                          key={card.id}
+                          onClick={() => setActiveTab(card.targetTab)}
+                          className={`bg-white p-2 rounded-2xl shadow-sm border border-slate-200 text-center cursor-pointer ${card.hoverClass} transition`}
+                        >
+                          <div className="text-[10px] text-slate-400 font-bold truncate">
+                            {card.label}
+                          </div>
+                          <div
+                            className={`text-base font-extrabold ${card.valueClass} mt-0.5`}
+                          >
+                            {card.value}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <div className="text-base font-extrabold text-rose-600 mt-0.5">
-                      {assets.length}
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
             )}
           </header>
@@ -3095,7 +3115,7 @@ function AppContent() {
                           t("tabs.maintenanceTitle")}
                         {activeTab === "attendance" &&
                           activeGroup?.type === "kindergarten" &&
-                          "☀️ בוקר טוב בגן — נוכחות ואיסוף"}
+                          t("attendance.title")}
                       </h2>
                       {[
                         "announcements",
@@ -3127,7 +3147,7 @@ function AppContent() {
                           onClick={() => setShowWeeklySummaryModal(true)}
                           className="text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full font-bold flex items-center gap-1 transition"
                         >
-                          <Share2 size={11} /> סיכום שבוע
+                          <Share2 size={11} /> {t("common.weeklySummary")}
                         </button>
                       )}
                     </div>
@@ -4472,7 +4492,7 @@ function AppContent() {
                   : tab.id === "exchange"
                     ? labels.exchangeNav
                     : tab.id === "supplies"
-                      ? "הצטיידות"
+                      ? t("tabs.supplies")
                       : tab.id === "events"
                         ? t("tabs.events")
                         : tab.id === "polls"
@@ -4486,7 +4506,7 @@ function AppContent() {
                                 : tab.id === "maintenance"
                                   ? t("tabs.maintenance")
                                   : tab.id === "attendance"
-                                    ? "נוכחות"
+                                    ? t("tabs.attendance")
                                     : t("tabs.contacts");
 
               return (

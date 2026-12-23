@@ -13,8 +13,12 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
 
-const PICKUP_PRESETS = ["אמא", "אבא", "סבתא", "סבא", "דודה/דוד"];
+const PICKUP_PRESETS_BY_LANG = {
+  he: ["אמא", "אבא", "סבתא", "סבא", "דודה/דוד"],
+  en: ["Mom", "Dad", "Grandma", "Grandpa", "Aunt/Uncle"],
+};
 
 function getLocalTodayIso() {
   const d = new Date();
@@ -41,6 +45,10 @@ export default function AttendanceView({
   groupMembersList = [],
   isStaffOrAdmin = false,
 }) {
+  const { t, isRTL, lang } = useLanguage();
+  const pickupPresets =
+    PICKUP_PRESETS_BY_LANG[lang] || PICKUP_PRESETS_BY_LANG.he;
+
   const [selectedDate, setSelectedDate] = useState(getLocalTodayIso);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -61,9 +69,11 @@ export default function AttendanceView({
     const unitsMap = new Map();
     groupMembersList.forEach((m) => {
       if (isStaffMember(m)) return;
-      const displayName = m.profiles?.display_name || "הורה";
+      const displayName =
+        m.profiles?.display_name || t("attendance.fallbackParent");
       const unitKey = (m.unit_key || "").trim();
-      if (!unitKey || unitKey === "גן ילדים") return;
+      if (!unitKey || unitKey === "גן ילדים" || unitKey === "Kindergarten")
+        return;
       if (!unitsMap.has(unitKey)) {
         unitsMap.set(unitKey, {
           unitName: unitKey,
@@ -75,7 +85,7 @@ export default function AttendanceView({
 
     if (!isStaffOrAdmin && unitsMap.size === 0 && userUnitKey?.trim()) {
       const cleanKey = userUnitKey.trim();
-      if (cleanKey !== "גן ילדים") {
+      if (cleanKey !== "גן ילדים" && cleanKey !== "Kindergarten") {
         unitsMap.set(cleanKey, {
           unitName: cleanKey,
           parents: [currentUser],
@@ -84,9 +94,9 @@ export default function AttendanceView({
     }
 
     return Array.from(unitsMap.values()).sort((a, b) =>
-      a.unitName.localeCompare(b.unitName, "he"),
+      a.unitName.localeCompare(b.unitName, lang === "en" ? "en" : "he"),
     );
-  }, [groupMembersList, userUnitKey, currentUser, isStaffOrAdmin]);
+  }, [groupMembersList, userUnitKey, currentUser, isStaffOrAdmin, lang, t]);
 
   const myUnitName = isStaffOrAdmin
     ? ""
@@ -105,7 +115,7 @@ export default function AttendanceView({
         .eq("attendance_date", selectedDate);
 
       if (error) {
-        setSaveError("שגיאה בטעינת נוכחות: " + error.message);
+        setSaveError(t("attendance.loadError", { error: error.message }));
       } else if (data) {
         setRecords(data);
         if (!silent && myUnitName) {
@@ -113,7 +123,11 @@ export default function AttendanceView({
             (r) => (r.unit_key || "").trim() === myUnitName.trim(),
           );
           setParentNote(myRec?.note || "");
-          if (myRec?.pickup_by && !PICKUP_PRESETS.includes(myRec.pickup_by)) {
+          const allKnownPresets = [
+            ...PICKUP_PRESETS_BY_LANG.he,
+            ...PICKUP_PRESETS_BY_LANG.en,
+          ];
+          if (myRec?.pickup_by && !allKnownPresets.includes(myRec.pickup_by)) {
             setCustomPickup(myRec.pickup_by);
           } else {
             setCustomPickup("");
@@ -122,7 +136,7 @@ export default function AttendanceView({
       }
       if (!silent) setLoading(false);
     },
-    [activeGroup?.id, selectedDate, myUnitName],
+    [activeGroup?.id, selectedDate, myUnitName, t],
   );
 
   useEffect(() => {
@@ -240,7 +254,7 @@ export default function AttendanceView({
       .single();
 
     if (error) {
-      setSaveError("שגיאה בשמירת העדכון ב-Supabase: " + error.message);
+      setSaveError(t("attendance.saveError", { error: error.message }));
       fetchAttendance({ silent: true });
     } else if (data) {
       setRecords((prev) => {
@@ -280,7 +294,10 @@ export default function AttendanceView({
   }
 
   function sendSafetyCheckWhatsApp(unitName) {
-    const msg = `היי! בוקר טוב מ${activeGroup?.name || "הגן"} 😊 רק מוודאים לגבי *${unitName}* — האם מגיעים היום?`;
+    const msg = t("attendance.safetyWhatsappMsg", {
+      group: activeGroup?.name || t("attendance.fallbackGroup"),
+      unit: unitName,
+    });
     window.open(
       `https://wa.me/?text=${encodeURIComponent(msg)}`,
       "_blank",
@@ -317,13 +334,13 @@ export default function AttendanceView({
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
-        <Loader2 size={16} className="animate-spin" /> טוען רשימת בוקר...
+        <Loader2 size={16} className="animate-spin" /> {t("attendance.loading")}
       </div>
     );
   }
 
   return (
-    <div className="space-y-3.5" dir="rtl">
+    <div className="space-y-3.5" dir={isRTL ? "rtl" : "ltr"}>
       {saveError && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs p-3 rounded-2xl">
           {saveError}
@@ -334,14 +351,14 @@ export default function AttendanceView({
       <div className="flex items-center justify-between bg-white px-3 py-2 rounded-2xl border border-slate-200 shadow-xs">
         <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
           <Calendar size={14} className="text-indigo-600" />
-          {isToday ? "היום" : "תאריך נבחר"}
+          {isToday ? t("attendance.today") : t("attendance.selectedDate")}
         </span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => fetchAttendance()}
             className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-indigo-600 transition"
-            title="רענן נתונים"
+            title={t("attendance.refreshTitle")}
           >
             <RefreshCw size={14} />
           </button>
@@ -354,18 +371,18 @@ export default function AttendanceView({
         </div>
       </div>
 
-      {/* כרטיס דיווח מהיר להורה בלבד (ללא "בגן / מגיעים" ועם אפשרות ביטול) */}
+      {/* כרטיס דיווח מהיר להורה בלבד */}
       {!isStaffOrAdmin && myUnitName && (
         <div className="bg-white p-4 rounded-2xl border border-indigo-100 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
               <UserCheck size={16} className="text-indigo-600" />
-              עדכון בוקר עבור: {myUnitName}
+              {t("attendance.parentCardTitle", { unit: myUnitName })}
             </h3>
             <div className="flex items-center gap-2">
               {savingUnit === myUnitName && (
                 <span className="text-[10px] text-indigo-600 font-bold">
-                  שומר...
+                  {t("attendance.saving")}
                 </span>
               )}
               {hasMyReport && (
@@ -374,7 +391,7 @@ export default function AttendanceView({
                   onClick={() => upsertAttendance(myUnitName, { clear: true })}
                   className="text-[11px] text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 border border-slate-200 px-2 py-1 rounded-lg font-bold inline-flex items-center gap-1 transition"
                 >
-                  <RotateCcw size={12} /> בטל דיווח
+                  <RotateCcw size={12} /> {t("attendance.clearReport")}
                 </button>
               )}
             </div>
@@ -390,7 +407,7 @@ export default function AttendanceView({
                   : "bg-amber-50/50 text-amber-800 border-amber-200 hover:bg-amber-50"
               }`}
             >
-              <Clock size={15} /> מאחרים
+              <Clock size={15} /> {t("attendance.late")}
             </button>
             <button
               type="button"
@@ -401,16 +418,16 @@ export default function AttendanceView({
                   : "bg-rose-50/50 text-rose-800 border-rose-200 hover:bg-rose-50"
               }`}
             >
-              <XCircle size={15} /> לא מגיעים
+              <XCircle size={15} /> {t("attendance.absent")}
             </button>
           </div>
 
           <div className="space-y-1.5 pt-1 border-t border-slate-100">
             <span className="text-[11px] font-bold text-slate-600 block">
-              מי אוסף היום?
+              {t("attendance.pickupLabel")}
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {PICKUP_PRESETS.map((person) => (
+              {pickupPresets.map((person) => (
                 <button
                   key={person}
                   type="button"
@@ -433,7 +450,7 @@ export default function AttendanceView({
             <div className="flex gap-1.5 pt-1">
               <input
                 type="text"
-                placeholder="אחר (למשל: סבתא רחל)..."
+                placeholder={t("attendance.otherPickupPlaceholder")}
                 value={customPickup}
                 onChange={(e) => setCustomPickup(e.target.value)}
                 className="flex-1 text-xs border border-slate-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-indigo-400"
@@ -448,7 +465,7 @@ export default function AttendanceView({
                 }}
                 className="text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 rounded-xl font-bold hover:bg-indigo-100"
               >
-                שמור
+                {t("attendance.savePickup")}
               </button>
             </div>
           </div>
@@ -456,7 +473,7 @@ export default function AttendanceView({
           <div className="flex gap-1.5">
             <input
               type="text"
-              placeholder="הערה לצוות (למשל: נגיע ב-09:15)..."
+              placeholder={t("attendance.notePlaceholder")}
               value={parentNote}
               onChange={(e) => setParentNote(e.target.value)}
               className="flex-1 text-xs border border-slate-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-indigo-400"
@@ -470,7 +487,7 @@ export default function AttendanceView({
               }
               className="text-xs bg-slate-100 text-slate-700 px-3 rounded-xl font-bold hover:bg-slate-200"
             >
-              עדכן
+              {t("attendance.updateNote")}
             </button>
           </div>
         </div>
@@ -484,8 +501,9 @@ export default function AttendanceView({
               <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
                 <AlertTriangle size={15} className="text-amber-600 shrink-0" />
                 <span>
-                  בדיקת בטיחות (אחרי 09:30): {missingAfterCutoff.length} ילדים
-                  טרם סומנו כ&quot;בגן&quot; וללא דיווח היעדרות
+                  {t("attendance.safetyBanner", {
+                    count: missingAfterCutoff.length,
+                  })}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -497,7 +515,7 @@ export default function AttendanceView({
                     className="bg-white border border-amber-300 text-amber-900 px-2.5 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 hover:bg-amber-100 transition"
                   >
                     <MessageCircle size={12} className="text-emerald-600" />
-                    ברר על {u.unitName}
+                    {t("attendance.askAbout", { unit: u.unitName })}
                   </button>
                 ))}
               </div>
@@ -508,25 +526,25 @@ export default function AttendanceView({
             {[
               {
                 id: "present",
-                label: "בגן",
+                label: t("attendance.statPresent"),
                 count: stats.present,
                 cls: "text-emerald-700 bg-emerald-50 border-emerald-200",
               },
               {
                 id: "late",
-                label: "איחור",
+                label: t("attendance.statLate"),
                 count: stats.late,
                 cls: "text-amber-700 bg-amber-50 border-amber-200",
               },
               {
                 id: "absent",
-                label: "חסר",
+                label: t("attendance.statAbsent"),
                 count: stats.absent,
                 cls: "text-rose-700 bg-rose-50 border-rose-200",
               },
               {
                 id: "pending",
-                label: "טרם דווח",
+                label: t("attendance.statPending"),
                 count: stats.pending,
                 cls: "text-slate-600 bg-slate-100 border-slate-200",
               },
@@ -550,7 +568,7 @@ export default function AttendanceView({
           <div className="flex items-center justify-between px-1">
             <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
               <Users size={14} className="text-indigo-600" />
-              רשימת בוקר ({filteredUnits.length})
+              {t("attendance.morningList", { count: filteredUnits.length })}
             </span>
             {statusFilter !== "all" && (
               <button
@@ -558,7 +576,7 @@ export default function AttendanceView({
                 onClick={() => setStatusFilter("all")}
                 className="text-[11px] text-indigo-600 font-bold hover:underline"
               >
-                הצג הכל
+                {t("attendance.showAll")}
               </button>
             )}
           </div>
@@ -577,7 +595,9 @@ export default function AttendanceView({
                     <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
                       {record.pickup_by && (
                         <span className="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold">
-                          איסוף: {record.pickup_by}
+                          {t("attendance.pickupBadge", {
+                            name: record.pickup_by,
+                          })}
                         </span>
                       )}
                       {record.note && <span>{record.note}</span>}
@@ -593,7 +613,7 @@ export default function AttendanceView({
                           ? "bg-emerald-600 text-white border-emerald-600"
                           : "bg-slate-50 text-slate-400 border-slate-200 hover:text-emerald-600"
                       }`}
-                      title="בגן (לחץ שוב לביטול)"
+                      title={t("attendance.togglePresentTitle")}
                     >
                       <CheckCircle2 size={15} />
                     </button>
@@ -605,7 +625,7 @@ export default function AttendanceView({
                           ? "bg-amber-500 text-white border-amber-500"
                           : "bg-slate-50 text-slate-400 border-slate-200 hover:text-amber-600"
                       }`}
-                      title="איחור (לחץ שוב לביטול)"
+                      title={t("attendance.toggleLateTitle")}
                     >
                       <Clock size={15} />
                     </button>
@@ -617,7 +637,7 @@ export default function AttendanceView({
                           ? "bg-rose-600 text-white border-rose-600"
                           : "bg-slate-50 text-slate-400 border-slate-200 hover:text-rose-600"
                       }`}
-                      title="חסר (לחץ שוב לביטול)"
+                      title={t("attendance.toggleAbsentTitle")}
                     >
                       <XCircle size={15} />
                     </button>

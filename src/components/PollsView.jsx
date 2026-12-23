@@ -11,6 +11,7 @@ import {
   CalendarPlus,
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
+import { useLanguage } from "../i18n/LanguageContext";
 
 export default function PollsView({
   polls = [],
@@ -26,6 +27,8 @@ export default function PollsView({
   convertPollOptionToEvent,
   groupCode = "",
 }) {
+  const { t, isRTL } = useLanguage();
+
   function isItemExpired(item) {
     if (!item?.expires_at) return false;
     return new Date(item.expires_at) < new Date();
@@ -36,7 +39,7 @@ export default function PollsView({
     : polls.filter((p) => !isItemExpired(p));
 
   return (
-    <div className="space-y-4" dir="rtl">
+    <div className="space-y-4" dir={isRTL ? "rtl" : "ltr"}>
       {/* כותרת ולשונית ארכיון לסקרים */}
       <div className="flex justify-between items-center bg-white p-3 rounded-2xl border border-slate-200">
         <button
@@ -49,7 +52,7 @@ export default function PollsView({
           }`}
         >
           <Archive size={14} />{" "}
-          {showExpired ? "הצג סקרים פעילים" : "ארכיון סקרים"}
+          {showExpired ? t("polls.showActive") : t("polls.archive")}
         </button>
 
         <button
@@ -57,7 +60,7 @@ export default function PollsView({
           onClick={() => openCreateItemModal()}
           className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 font-bold shadow-sm transition"
         >
-          <Plus size={15} /> סקר חדש
+          <Plus size={15} /> {t("polls.newPoll")}
         </button>
       </div>
 
@@ -66,9 +69,7 @@ export default function PollsView({
         <div className="text-center py-10 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
           <BarChart2 size={28} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
-            {showExpired
-              ? "אין סקרים בארכיון."
-              : "אין כרגע סקרים פעילים בקבוצה."}
+            {showExpired ? t("polls.emptyArchive") : t("polls.emptyActive")}
           </p>
           {!showExpired && (
             <button
@@ -76,7 +77,7 @@ export default function PollsView({
               onClick={() => openCreateItemModal()}
               className="text-xs text-indigo-600 font-bold hover:underline"
             >
-              + פתח סקר חדש
+              {t("polls.openFirst")}
             </button>
           )}
         </div>
@@ -133,12 +134,14 @@ export default function PollsView({
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold">
-                      סקר קבוצתי
+                      {t("polls.badge")}
                     </span>
                     {poll.expires_at && (
                       <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                        <Clock size={10} /> עד{" "}
-                        {formatHebrewDate(poll.expires_at.split("T")[0])}
+                        <Clock size={10} />{" "}
+                        {t("polls.untilDate", {
+                          date: formatHebrewDate(poll.expires_at.split("T")[0]),
+                        })}
                       </span>
                     )}
                   </div>
@@ -146,7 +149,10 @@ export default function PollsView({
                     {poll.question}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    נוצר ע״י {poll.creator} • {totalVotesCount} הצבעות
+                    {t("polls.createdByAndVotes", {
+                      creator: poll.creator,
+                      count: totalVotesCount,
+                    })}
                   </p>
                 </div>
 
@@ -158,14 +164,16 @@ export default function PollsView({
                       shareToWhatsApp({
                         type: "poll",
                         title: poll.question,
-                        details: `${options.length} אפשרויות לבחירה`,
+                        details: t("polls.shareDetails", {
+                          count: options.length,
+                        }),
                         groupCode,
                         tab: "polls",
                         itemId: poll.id,
                       })
                     }
                     className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
-                    title="שתף סקר בוואטסאפ"
+                    title={t("polls.shareTitle")}
                   >
                     <Share2 size={14} />
                   </button>
@@ -176,7 +184,7 @@ export default function PollsView({
                         type="button"
                         onClick={() => openEditItemModal(poll)}
                         className="p-1 hover:text-indigo-600"
-                        title="ערוך סקר"
+                        title={t("polls.editTitle")}
                       >
                         <Edit2 size={14} />
                       </button>
@@ -184,7 +192,7 @@ export default function PollsView({
                         type="button"
                         onClick={() => handleDeleteItem("polls", poll.id)}
                         className="p-1 hover:text-rose-600"
-                        title="מחק סקר"
+                        title={t("polls.deleteTitle")}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -212,7 +220,9 @@ export default function PollsView({
                           handleVotePoll(poll, opt.optId);
                         }
                       }}
-                      className={`w-full text-right p-3 rounded-xl border transition relative overflow-hidden group cursor-pointer ${
+                      className={`w-full ${
+                        isRTL ? "text-right" : "text-left"
+                      } p-3 rounded-xl border transition relative overflow-hidden group cursor-pointer ${
                         isUserVotedHere
                           ? "border-indigo-500 bg-indigo-50/50 shadow-sm"
                           : "border-slate-200 bg-slate-50/60 hover:bg-slate-100"
@@ -220,7 +230,9 @@ export default function PollsView({
                     >
                       {/* פס התקדמות ברקע */}
                       <div
-                        className="absolute right-0 top-0 bottom-0 bg-indigo-100/70 transition-all duration-300 pointer-events-none"
+                        className={`absolute ${
+                          isRTL ? "right-0" : "left-0"
+                        } top-0 bottom-0 bg-indigo-100/70 transition-all duration-300 pointer-events-none`}
                         style={{ width: `${percentage}%` }}
                       />
 
@@ -246,16 +258,29 @@ export default function PollsView({
                           </span>
                         </div>
 
-                        <div className="text-left shrink-0">
+                        <div
+                          className={`${
+                            isRTL ? "text-left" : "text-right"
+                          } shrink-0`}
+                        >
                           <span className="text-xs font-bold text-slate-700">
-                            {votesCount} ({percentage}%)
+                            {t("polls.votesPct", {
+                              count: votesCount,
+                              pct: percentage,
+                            })}
                           </span>
                         </div>
                       </div>
 
                       {opt.votersList.length > 0 && (
-                        <div className="relative z-10 text-[10px] text-slate-500 mt-1 pr-6">
-                          מצביעים: {opt.votersList.join(", ")}
+                        <div
+                          className={`relative z-10 text-[10px] text-slate-500 mt-1 ${
+                            isRTL ? "pr-6" : "pl-6"
+                          }`}
+                        >
+                          {t("polls.voters", {
+                            names: opt.votersList.join(", "),
+                          })}
                         </div>
                       )}
                     </button>
@@ -269,7 +294,7 @@ export default function PollsView({
                 normalizedOptions.length > 0 && (
                   <div className="mt-3 pt-2.5 border-t border-slate-100 bg-indigo-50/50 p-2.5 rounded-xl space-y-1.5">
                     <span className="text-[11px] text-indigo-800 font-bold flex items-center gap-1">
-                      <CalendarPlus size={13} /> הפוך תוצאה לאירוע ביומן:
+                      <CalendarPlus size={13} /> {t("polls.convertLabel")}
                     </span>
                     <div className="flex gap-1.5 flex-wrap">
                       {normalizedOptions.map((opt) => (

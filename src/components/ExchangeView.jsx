@@ -17,6 +17,7 @@ import {
   LayoutGrid,
 } from "lucide-react";
 import ShoppingTemplatesModal from "./ShoppingTemplatesModal";
+import { useLanguage } from "../i18n/LanguageContext";
 
 export default function ExchangeView({
   exchangeItems = [],
@@ -36,6 +37,7 @@ export default function ExchangeView({
   mode, // "shopping" | "exchange"
   showRecipes = false,
 }) {
+  const { t, isRTL, lang } = useLanguage();
   const resolvedGroupType = groupType || "";
   const isKindergartenOrBuilding =
     resolvedGroupType === "kindergarten" || resolvedGroupType === "building";
@@ -236,7 +238,7 @@ export default function ExchangeView({
   }
 
   return (
-    <div className="space-y-3" dir="rtl">
+    <div className="space-y-3" dir={isRTL ? "rtl" : "ltr"}>
       {isShopping && hasShoppingActivity && preventedCount > 0 && (
         <div className="bg-emerald-50/90 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center justify-between text-[11px] text-emerald-800">
           <span className="flex items-center gap-1.5 font-semibold">
@@ -256,7 +258,7 @@ export default function ExchangeView({
               className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition"
               title="פתח ערכות קנייה ומתכונים"
             >
-              <ChefHat size={14} /> מתכונים 🍳
+              <ChefHat size={14} /> {t("exchange.recipesBtn")}
             </button>
           </div>
 
@@ -280,7 +282,9 @@ export default function ExchangeView({
           <input
             type="text"
             placeholder={
-              isShopping ? "חיפוש ברשימת הקניות..." : "חיפוש בלוח קח-תן..."
+              isShopping
+                ? t("exchange.searchShopping")
+                : t("exchange.searchExchange")
             }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -300,11 +304,11 @@ export default function ExchangeView({
         >
           {simpleListView ? (
             <>
-              <LayoutGrid size={13} /> כרטיסים
+              <LayoutGrid size={13} /> {t("exchange.cardsView")}
             </>
           ) : (
             <>
-              <List size={13} /> רשימה פשוטה
+              <List size={13} /> {t("exchange.simpleListView")}
             </>
           )}
         </button>
@@ -319,7 +323,7 @@ export default function ExchangeView({
           }`}
           title="הצג רק פריטים שלי"
         >
-          <UserCheck size={14} /> הפריטים שלי
+          <UserCheck size={14} /> {t("exchange.myItems")}
         </button>
 
         {isShopping && (
@@ -354,9 +358,9 @@ ${listText}
               );
             }}
             className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
-            title="שתף את כל הפריטים שטרם נקנו בוואטסאפ"
+            title={t("exchange.shareListTitle")}
           >
-            <Share2 size={14} /> שיתוף רשימה
+            <Share2 size={14} /> {t("exchange.shareList")}
           </button>
         )}
 
@@ -366,21 +370,28 @@ ${listText}
             onClick={() => openCreateItemModal()}
             className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-sm transition shrink-0"
           >
-            <Plus size={15} /> פריט חדש
+            <Plus size={15} /> {t("exchange.addItem")}
           </button>
         )}
       </div>
 
       <div className="flex gap-1.5 text-xs font-bold">
         {[
-          { id: "all", label: `הכל (${visibleItems.length})` },
+          {
+            id: "all",
+            label: t("exchange.filterAll", { count: visibleItems.length }),
+          },
           {
             id: "available",
-            label: isShopping ? "לרכישה" : "זמין למסירה / השאלה",
+            label: isShopping
+              ? t("exchange.filterAvailableShopping")
+              : t("exchange.filterAvailableExchange"),
           },
           {
             id: "taken",
-            label: isShopping ? "נרכש" : "שמור / נמסר",
+            label: isShopping
+              ? t("exchange.filterTakenShopping")
+              : t("exchange.filterTakenExchange"),
           },
         ].map((tab) => (
           <button
@@ -403,10 +414,10 @@ ${listText}
           <Repeat size={26} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
             {searchQuery || myFocusOnly
-              ? "לא נמצאו פריטים התואמים לסינון האישי."
+              ? t("exchange.emptyFiltered")
               : isShopping
-                ? "אין כרגע פריטים ברשימת הקניות."
-                : "אין כרגע פריטים בלוח קח-תן."}
+                ? t("exchange.emptyShopping")
+                : t("exchange.emptyExchange")}
           </p>
           {!searchQuery && !myFocusOnly && canAdd && (
             <button
@@ -414,7 +425,7 @@ ${listText}
               onClick={() => openCreateItemModal()}
               className="text-xs text-indigo-600 font-bold hover:underline"
             >
-              + פרסם פריט ראשון
+              {t("exchange.publishFirst")}
             </button>
           )}
         </div>
@@ -661,7 +672,7 @@ ${listText}
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div
             className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl border border-slate-100"
-            dir="rtl"
+            dir={isRTL ? "rtl" : "ltr"}
           >
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-bold text-base text-slate-800">
