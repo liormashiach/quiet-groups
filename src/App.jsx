@@ -50,6 +50,7 @@ import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
 import { TRANSLATIONS } from "./i18n/translations";
 import AttendanceView from "./components/AttendanceView";
 import WeeklySummaryModal from "./components/WeeklySummaryModal";
+import GroupSwitcher from "./components/GroupSwitcher";
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -58,7 +59,7 @@ const GROUP_TYPE_EMOJI = {
   general: "👥",
 };
 
-function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
+/* function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -127,10 +128,10 @@ function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
         >
           <div
             dir={isRTL ? "rtl" : "ltr"}
-            className="w-full max-w-md bg-white text-slate-800 rounded-t-3xl sm:rounded-3xl p-4 shadow-2xl space-y-3 max-h-[80vh] flex flex-col"
+            className="w-full max-w-md bg-white text-slate-800 rounded-t-3xl sm:rounded-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl space-y-3 max-h-[85dvh] flex flex-col min-h-0"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b pb-2.5">
+            <div className="flex items-center justify-between border-b pb-2.5 shrink-0">
               <div className="font-bold text-sm">
                 מעבר בין קבוצות ({groups.length})
               </div>
@@ -147,7 +148,7 @@ function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
             </div>
 
             {groups.length > 4 && (
-              <div className="relative">
+              <div className="relative shrink-0">
                 <Search
                   size={14}
                   className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${
@@ -166,7 +167,7 @@ function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
               </div>
             )}
 
-            <div className="space-y-1.5 overflow-y-auto">
+            <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
               {filteredGroups.map((g) => {
                 const isSelected = g.id === activeGroup.id;
                 return (
@@ -230,6 +231,7 @@ function GroupSwitcher({ groups, activeGroup, onSelectGroup, isRTL, t }) {
     </>
   );
 }
+ */
 
 function AppContent() {
   const { lang, toggleLang, isRTL, t } = useLanguage();
@@ -1437,28 +1439,44 @@ function AppContent() {
   }, [activeGroup?.id, session?.user?.id]);
 
   useEffect(() => {
-    if (!activeGroup?.id) return;
+    const groupId = activeGroup?.id;
+    if (!groupId) return;
+
+    const sortEvents = (list) =>
+      [...list].sort((a, b) =>
+        `${a.event_date || ""}${a.event_time || ""}`.localeCompare(
+          `${b.event_date || ""}${b.event_time || ""}`,
+        ),
+      );
 
     const eventsChannel = supabase
-      .channel(`realtime-events-${activeGroup.id}`)
+      .channel(`realtime-events-${groupId}`)
       .on(
         "postgres_changes",
         {
           event: "*",
           schema: "public",
           table: "events",
-          filter: `group_id=eq.${activeGroup.id}`,
+          filter: `group_id=eq.${groupId}`,
         },
         (payload) => {
+          const incomingGroupId =
+            payload.new?.group_id || payload.old?.group_id;
+          if (incomingGroupId && incomingGroupId !== activeGroupIdRef.current) {
+            return;
+          }
+
           if (payload.eventType === "INSERT" && payload.new?.id) {
             setEvents((prev) =>
               prev.some((ev) => ev.id === payload.new.id)
                 ? prev
-                : [...prev, payload.new],
+                : sortEvents([...prev, payload.new]),
             );
           } else if (payload.eventType === "UPDATE" && payload.new?.id) {
             setEvents((prev) =>
-              prev.map((ev) => (ev.id === payload.new.id ? payload.new : ev)),
+              sortEvents(
+                prev.map((ev) => (ev.id === payload.new.id ? payload.new : ev)),
+              ),
             );
           } else if (payload.eventType === "DELETE" && payload.old?.id) {
             setEvents((prev) => prev.filter((ev) => ev.id !== payload.old.id));
@@ -1467,37 +1485,8 @@ function AppContent() {
       )
       .subscribe();
 
-    const pollsChannel = supabase
-      .channel(`realtime-polls-${activeGroup.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "polls",
-          filter: `group_id=eq.${activeGroup.id}`,
-        },
-        (payload) => {
-          if (payload.eventType === "INSERT" && payload.new?.id) {
-            setPolls((prev) =>
-              prev.some((p) => p.id === payload.new.id)
-                ? prev
-                : [payload.new, ...prev],
-            );
-          } else if (payload.eventType === "UPDATE" && payload.new?.id) {
-            setPolls((prev) =>
-              prev.map((p) => (p.id === payload.new.id ? payload.new : p)),
-            );
-          } else if (payload.eventType === "DELETE" && payload.old?.id) {
-            setPolls((prev) => prev.filter((p) => p.id !== payload.old.id));
-          }
-        },
-      )
-      .subscribe();
-
     return () => {
       supabase.removeChannel(eventsChannel);
-      supabase.removeChannel(pollsChannel);
     };
   }, [activeGroup?.id]);
 
