@@ -1,11 +1,16 @@
 import os
+import sys
 from dotenv import load_dotenv
 from supabase import create_client
 
 load_dotenv(".env.local")
 
 SUPABASE_URL = os.environ.get("VITE_SUPABASE_URL")
-SUPABASE_KEY = os.environ.get("VITE_SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("VITE_SUPABASE_ANON_KEY")
+SUPABASE_KEY = (
+    os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    or os.environ.get("VITE_SUPABASE_SERVICE_ROLE_KEY")
+    or os.environ.get("VITE_SUPABASE_ANON_KEY")
+)
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # קטלוג מקיף של מוצרי בסיס ומוצרים מיוחדים (כולל טיב טעם והשוואת מחירים בין רשתות)
@@ -64,6 +69,7 @@ def run_sync():
         print(f"הסנכרון הושלם בהצלחה! עודכנו {len(RICH_PRODUCTS_DATA)} פריטים בטבלה.")
     except Exception as e:
         print(f"שגיאה בעדכון הנתונים: {e}")
+        sys.exit(1)  # so the GitHub Action is marked as failed
 
 if __name__ == "__main__":
     run_sync()

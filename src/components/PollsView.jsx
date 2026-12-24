@@ -12,10 +12,13 @@ import {
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
 import { useLanguage } from "../i18n/LanguageContext";
+import { personName } from "../utils/people";
 
 export default function PollsView({
   polls = [],
-  currentUser,
+  pollVotes = [],
+  myUserId,
+  groupMembersList = [],
   canManage,
   showExpired,
   setShowExpired,
@@ -84,10 +87,7 @@ export default function PollsView({
       ) : (
         visiblePolls.map((poll) => {
           const options = poll.options || [];
-          const usesNestedVotes = options.some(
-            (opt) => typeof opt === "object" && opt !== null && "votes" in opt,
-          );
-          const votesMap = poll.votes || {};
+          const votesForPoll = pollVotes.filter((v) => v.poll_id === poll.id);
 
           // נרמול כל האפשרויות למבנה אחיד
           const normalizedOptions = options.map((optionItem, idx) => {
@@ -98,18 +98,9 @@ export default function PollsView({
               ? optionItem.text || optionItem.title || String(optionItem)
               : optionItem;
 
-            let votersList = [];
-            if (usesNestedVotes) {
-              votersList = Array.isArray(optionItem.votes)
-                ? optionItem.votes
-                : [];
-            } else {
-              votersList = Array.isArray(votesMap[optId])
-                ? votesMap[optId]
-                : Array.isArray(votesMap[idx])
-                  ? votesMap[idx]
-                  : [];
-            }
+            const votersList = votesForPoll.filter(
+              (v) => v.option_key === String(optId),
+            );
 
             return {
               raw: optionItem,
@@ -178,7 +169,7 @@ export default function PollsView({
                     <Share2 size={14} />
                   </button>
 
-                  {canManage(poll.creator) && (
+                  {canManage(poll.creator, poll.owner_id) && (
                     <>
                       <button
                         type="button"
@@ -209,7 +200,9 @@ export default function PollsView({
                     totalVotesCount > 0
                       ? Math.round((votesCount / totalVotesCount) * 100)
                       : 0;
-                  const isUserVotedHere = opt.votersList.includes(currentUser);
+                  const isUserVotedHere = opt.votersList.some(
+                    (vote) => vote.user_id === myUserId,
+                  );
 
                   return (
                     <button
@@ -279,7 +272,11 @@ export default function PollsView({
                           }`}
                         >
                           {t("polls.voters", {
-                            names: opt.votersList.join(", "),
+                            names: opt.votersList
+                              .map((v) =>
+                                personName(v.user_id, v.label, groupMembersList),
+                              )
+                              .join(", "),
                           })}
                         </div>
                       )}
@@ -289,7 +286,7 @@ export default function PollsView({
               </div>
 
               {/* מודול 6: המרת אפשרות מהסקר לאירוע ביומן */}
-              {canManage(poll.creator) &&
+              {canManage(poll.creator, poll.owner_id) &&
                 typeof convertPollOptionToEvent === "function" &&
                 normalizedOptions.length > 0 && (
                   <div className="mt-3 pt-2.5 border-t border-slate-100 bg-indigo-50/50 p-2.5 rounded-xl space-y-1.5">

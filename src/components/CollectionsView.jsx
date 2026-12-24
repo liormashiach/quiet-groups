@@ -21,11 +21,20 @@ import {
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
 import { useLanguage } from "../i18n/LanguageContext";
+import { toLocalIso } from "../utils/date";
+import { DEFAULT_ROLE_BADGE, getMemberLabel } from "../utils/memberLabel";
+
+// The realtime copy and the local copy of a proof can each be the newer one
+function pickNewerProof(a, b) {
+  if (!a || !b) return a || b || null;
+  return (b.updated_at || "") > (a.updated_at || "") ? b : a;
+}
 
 export default function CollectionsView({
   collections = [],
   activeGroup,
   currentUser,
+  myUserId,
   userUnitKey = "",
   userRoleBadge = "",
   groupMembersList = [],
@@ -62,7 +71,8 @@ export default function CollectionsView({
   const [uploadingProof, setUploadingProof] = useState(false);
 
   const canCreate =
-    isAdmin || (typeof canManage === "function" && canManage(currentUser));
+    isAdmin ||
+    (typeof canManage === "function" && canManage(currentUser, myUserId));
 
   const unitLabelNoun =
     activeGroup?.type === "building"
@@ -79,34 +89,30 @@ export default function CollectionsView({
     billableMembers.forEach((m) => {
       const displayName =
         m.profiles?.display_name || t("collections.fallbackMember");
+      // The default badge is shared by everyone, so it can't identify a unit
+      const badge = (m.profiles?.role_badge || "").trim();
       const unitKey = (
         m.unit_key ||
-        m.profiles?.role_badge ||
+        (badge !== DEFAULT_ROLE_BADGE && badge) ||
         displayName
       ).trim();
-      const relation = (m.member_relation || "").trim();
-      const memberFullLabel = `${displayName}${
-        relation
-          ? ` (${relation})`
-          : m.profiles?.role_badge
-            ? ` (${m.profiles.role_badge})`
-            : ""
-      }`;
-
       if (!unitsMap.has(unitKey)) {
         unitsMap.set(unitKey, {
           unitName: unitKey,
           members: [],
         });
       }
-      unitsMap.get(unitKey).members.push(memberFullLabel);
+      unitsMap.get(unitKey).members.push({
+        userId: m.user_id,
+        label: getMemberLabel(m) || displayName,
+      });
     });
 
     if (unitsMap.size === 0 && !isAdmin && currentUser) {
       const fallbackUnit = userRoleBadge.trim() || currentUser;
       unitsMap.set(fallbackUnit, {
         unitName: fallbackUnit,
-        members: [currentUser],
+        members: [{ userId: myUserId, label: currentUser }],
       });
     }
 
@@ -117,7 +123,7 @@ export default function CollectionsView({
 
   const myDefaultUnit =
     userUnitKey.trim() ||
-    allUnits.find((u) => u.members.some((m) => m.includes(currentUser)))
+    allUnits.find((u) => u.members.some((m) => m.userId === myUserId))
       ?.unitName ||
     allUnits[0]?.unitName ||
     currentUser;
@@ -140,10 +146,9 @@ export default function CollectionsView({
   }
 
   function getUnitProof(col, unitName) {
-    return (
-      col.payment_proofs?.[unitName] ||
-      localProofsByCol[col.id]?.[unitName] ||
-      null
+    return pickNewerProof(
+      col.payment_proofs?.[unitName],
+      localProofsByCol[col.id]?.[unitName],
     );
   }
 
@@ -185,20 +190,24 @@ export default function CollectionsView({
   }
 
   async function persistCollectionProofs(col, unitName, proofPayload) {
-    const baseProofs = {
-      ...(col.payment_proofs || {}),
+    const savedProof = {
+      ...proofPayload,
+      updated_at: new Date().toISOString(),
+    };
+    const localProofs = {
       ...(localProofsByCol[col.id] || {}),
+      [unitName]: savedProof,
     };
 
-    if (proofPayload === null) {
-      delete baseProofs[unitName];
-    } else {
-      baseProofs[unitName] = proofPayload;
-    }
+    // Start from the server copy; only overlay local entries that are newer
+    const baseProofs = { ...(col.payment_proofs || {}) };
+    Object.entries(localProofs).forEach(([unit, proof]) => {
+      baseProofs[unit] = pickNewerProof(baseProofs[unit], proof);
+    });
 
     setLocalProofsByCol((prev) => ({
       ...prev,
-      [col.id]: baseProofs,
+      [col.id]: { ...(prev[col.id] || {}), [unitName]: savedProof },
     }));
 
     const { error } = await supabase
@@ -223,44 +232,61 @@ export default function CollectionsView({
     setUploadingProof(true);
 
     try {
-      let proofUrl = getUnitProof(col, unitName)?.proof_url || null;
+      let proofPath = getUnitProof(col, unitName)?.proof_path || null;
 
       if (proofFile && activeGroup?.id) {
-        const safeExt = (
-          proofFile.name.split(".").pop() || "jpg"
-        ).toLowerCase();
-        const filePath = `${activeGroup.id}/${col.id}/${encodeURIComponent(unitName)}_${Date.now()}.${safeExt}`;
+        // Storage keys must be plain ASCII, so the (Hebrew) unit name stays out
+        // of the path; the proof record already says which unit it belongs to.
+        const safeExt =
+          proofFile.name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase() || "jpg";
+        const uniqueId = Math.random().toString(36).slice(2, 10);
+        const filePath = `${activeGroup.id}/${col.id}/${Date.now()}_${uniqueId}.${safeExt}`;
 
         const { error: uploadErr } = await supabase.storage
           .from("payment-proofs")
-          .upload(filePath, proofFile, { upsert: true });
+          .upload(filePath, proofFile);
 
         if (!uploadErr) {
-          const { data: pubData } = supabase.storage
-            .from("payment-proofs")
-            .getPublicUrl(filePath);
-          proofUrl = pubData?.publicUrl || null;
+          proofPath = filePath;
         } else {
           console.warn(
-            "העלאת אסמכתא ל-Storage לא הושלמה (ייתכן שדלי payment-proofs טרם נוצר):",
+            "העלאת אסמכתא ל-Storage לא הושלמה:",
             uploadErr.message,
           );
+          alert(t("collections.proofUploadFailed"));
         }
       }
 
       const proofEntry = {
         method: paymentMethod,
         note: paymentNote.trim(),
-        proof_url: proofUrl,
+        proof_path: proofPath,
         status: "pending_approval",
         submitted_by: currentUser,
-        updated_at: new Date().toISOString(),
       };
 
       await persistCollectionProofs(col, unitName, proofEntry);
       setProofModalData(null);
     } finally {
       setUploadingProof(false);
+    }
+  }
+
+  // The screenshots are private, so each view gets its own short-lived link
+  async function handleViewProof(proofPath) {
+    // Opened before the request: phones block windows opened after a wait
+    const proofWindow = window.open("", "_blank");
+    const { data, error } = await supabase.storage
+      .from("payment-proofs")
+      .createSignedUrl(proofPath, 60);
+    if (error || !data?.signedUrl) {
+      proofWindow?.close();
+      alert(t("collections.proofViewFailed"));
+    } else if (proofWindow) {
+      proofWindow.opener = null;
+      proofWindow.location.href = data.signedUrl;
+    } else {
+      window.location.assign(data.signedUrl);
     }
   }
 
@@ -306,7 +332,7 @@ export default function CollectionsView({
     openPaymentProofModal(col, unitName);
   }
 
-  const currentMonthPrefix = new Date().toISOString().slice(0, 7); // YYYY-MM
+  const currentMonthPrefix = toLocalIso().slice(0, 7); // YYYY-MM
 
   const visibleCollections = collections.filter((col) => {
     if (periodFilter === "all") return true;
@@ -512,7 +538,7 @@ export default function CollectionsView({
                     <Share2 size={14} />
                   </button>
 
-                  {canManage(col.creator) && (
+                  {canManage(col.creator, col.owner_id) && (
                     <>
                       <button
                         type="button"
@@ -623,7 +649,7 @@ export default function CollectionsView({
                         {t("collections.pendingBanner", { unit: chosenUnit })}
                       </span>
                     </span>
-                    {canManage(col.creator) && (
+                    {canManage(col.creator, col.owner_id) && (
                       <button
                         type="button"
                         onClick={() => handleApproveProof(col, chosenUnit)}
@@ -671,7 +697,7 @@ export default function CollectionsView({
               </div>
 
               {/* פאנל ניהול ומעקב למנהל */}
-              {canManage(col.creator) && (
+              {canManage(col.creator, col.owner_id) && (
                 <div className="pt-3 border-t border-slate-100 space-y-2.5">
                   <div className="flex justify-between items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
@@ -738,16 +764,17 @@ export default function CollectionsView({
                                   </span>
                                 )}
                                 {u.proof?.note && <span>• {u.proof.note}</span>}
-                                {u.proof?.proof_url && (
-                                  <a
-                                    href={u.proof.proof_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                {u.proof?.proof_path && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleViewProof(u.proof.proof_path)
+                                    }
                                     className="text-indigo-600 underline font-bold inline-flex items-center gap-0.5"
                                   >
                                     <FileImage size={11} />{" "}
                                     {t("collections.viewProof")}
-                                  </a>
+                                  </button>
                                 )}
                               </div>
                             </div>

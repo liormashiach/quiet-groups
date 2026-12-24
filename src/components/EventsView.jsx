@@ -18,6 +18,8 @@ import {
 import { shareToWhatsApp } from "../utils/whatsappShare";
 import { useLanguage } from "../i18n/LanguageContext";
 import { TRANSLATIONS } from "../i18n/translations";
+import { getMemberLabel } from "../utils/memberLabel";
+import { personName } from "../utils/people";
 
 const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
 
@@ -28,8 +30,9 @@ function getLocalTodayIso() {
 
 export default function EventsView({
   events = [],
-  activeGroup,
+  eventRsvps = [],
   currentUser,
+  myUserId,
   groupCode = "",
   groupMembersList = [],
   canManage,
@@ -109,11 +112,6 @@ export default function EventsView({
     return new Date(effectiveExpiry) < new Date();
   }
 
-  function getBaseName(fullName) {
-    if (!fullName) return "";
-    return fullName.split("(")[0].trim().split(" ")[0].trim().toLowerCase();
-  }
-
   const visibleEvents = showExpired
     ? events
     : events.filter((ev) => !isItemExpired(ev));
@@ -141,8 +139,6 @@ export default function EventsView({
         );
       })
     : visibleEvents;
-
-  const currentUserBase = getBaseName(currentUser);
 
   return (
     <div dir={isRTL ? "rtl" : "ltr"} className="space-y-4">
@@ -308,34 +304,23 @@ export default function EventsView({
         </div>
       ) : (
         displayedEvents.map((ev) => {
-          const goingList = ev.rsvps?.going || [];
-          const maybeList = ev.rsvps?.maybe || [];
-          const declinedList = ev.rsvps?.declined || [];
-
-          const isGoing = goingList.some(
-            (name) => getBaseName(name) === currentUserBase,
+          const responses = eventRsvps.filter((r) => r.event_id === ev.id);
+          const going = responses.filter((r) => r.status === "going");
+          const goingList = going.map((r) =>
+            personName(r.user_id, r.label, groupMembersList),
           );
+          const isGoing = going.some((r) => r.user_id === myUserId);
 
           const isMultiDay =
             ev.end_date && ev.event_date && ev.end_date > ev.event_date;
           const totalDaysCount = isMultiDay ? getEventDateRange(ev).length : 1;
 
-          const allMemberNames = groupMembersList
-            .map((m) =>
-              m.profiles
-                ? `${m.profiles.display_name}${m.profiles.role_badge ? ` (${m.profiles.role_badge})` : ""}`
-                : "",
+          const respondedIds = new Set(responses.map((r) => r.user_id));
+          const notYetResponded = groupMembersList
+            .filter(
+              (m) => m.profiles?.display_name && !respondedIds.has(m.user_id),
             )
-            .filter(Boolean);
-
-          const respondedBaseNames = new Set(
-            [...goingList, ...maybeList, ...declinedList].map(getBaseName),
-          );
-
-          const notYetResponded = allMemberNames.filter((memberName) => {
-            const baseName = getBaseName(memberName);
-            return !respondedBaseNames.has(baseName);
-          });
+            .map(getMemberLabel);
 
           return (
             <div
@@ -390,7 +375,7 @@ export default function EventsView({
                     <Share2 size={14} />
                   </button>
 
-                  {canManage(ev.organizer) && (
+                  {canManage(ev.organizer, ev.owner_id) && (
                     <>
                       <button
                         type="button"
@@ -480,7 +465,7 @@ export default function EventsView({
                 </span>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {canManage(ev.organizer) && goingList.length > 0 && (
+                  {canManage(ev.organizer, ev.owner_id) && goingList.length > 0 && (
                     <button
                       type="button"
                       onClick={() => sendEventReminder(ev)}
@@ -510,7 +495,7 @@ export default function EventsView({
                 </div>
               </div>
 
-              {canManage(ev.organizer) && (
+              {canManage(ev.organizer, ev.owner_id) && (
                 <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200 space-y-1.5 text-[11px]">
                   <span className="font-bold text-slate-700 block">
                     {t("events.rsvpSummaryTitle")}
@@ -540,7 +525,7 @@ export default function EventsView({
                     className="flex justify-between items-center text-xs bg-slate-50 p-2 rounded-lg gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      {canManage(ev.organizer) && (
+                      {canManage(ev.organizer, ev.owner_id) && (
                         <button
                           type="button"
                           onClick={() => removeInlineChecklistItem(ev, c.id)}
@@ -570,13 +555,19 @@ export default function EventsView({
                       }`}
                     >
                       {c.assignedTo
-                        ? t("events.claimedBy", { name: c.assignedTo })
+                        ? t("events.claimedBy", {
+                            name: personName(
+                              c.assignedToId,
+                              c.assignedTo,
+                              groupMembersList,
+                            ),
+                          })
                         : t("events.claimItem")}
                     </button>
                   </div>
                 ))}
 
-                {canManage(ev.organizer) && (
+                {canManage(ev.organizer, ev.owner_id) && (
                   <div className="flex gap-1.5 pt-1">
                     <input
                       type="text"

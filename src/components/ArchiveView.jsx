@@ -159,7 +159,7 @@ export default function ArchiveView({
             const expiredDateStr = new Date(item.expires_at).toLocaleDateString(
               "he-IL",
             );
-            const allowedToManage = canManage ? canManage(item._owner) : true;
+            const allowedToManage = canManage ? canManage(item._owner, item.owner_id) : true;
 
             return (
               <div

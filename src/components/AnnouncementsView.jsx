@@ -154,7 +154,7 @@ export default function AnnouncementsView({
                     </button>
                   )}
 
-                  {canManage(ann.author) && (
+                  {canManage(ann.author, ann.owner_id) && (
                     <>
                       <button
                         type="button"

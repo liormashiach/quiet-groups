@@ -235,7 +235,7 @@ export default function AttendanceView({
       updated_at: new Date().toISOString(),
     };
 
-    if (isClearing && cleanUnit === myUnitName) {
+    if (isExplicitClear && cleanUnit === myUnitName) {
       setCustomPickup("");
       setParentNote("");
     }
@@ -280,7 +280,8 @@ export default function AttendanceView({
   function handleToggleStatus(unitName, targetStatus) {
     const current = getRecordForUnit(unitName).status;
     if (current === targetStatus) {
-      upsertAttendance(unitName, { clear: true });
+      // Only undo the status; the pickup person and note must survive
+      upsertAttendance(unitName, { status: "pending" });
     } else {
       upsertAttendance(unitName, { status: targetStatus });
     }

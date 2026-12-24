@@ -46,11 +46,19 @@ import RecommendationsView from "./components/RecommendationsView";
 import ContactsView from "./components/ContactsView";
 import MaintenanceView from "./components/MaintenanceView";
 import { shareToWhatsApp } from "./utils/whatsappShare";
+import { buildIcsContent, getGoogleCalendarUrl } from "./utils/calendar";
+import { toLocalIso } from "./utils/date";
+import { DEFAULT_ROLE_BADGE, buildMemberLabel } from "./utils/memberLabel";
+import { sendNotifications } from "./utils/notify";
+import { isSamePerson, isTaskMine, upsertRow } from "./utils/people";
+import { getPollOptionText, mergePollOptions } from "./utils/polls";
+import { disablePush } from "./utils/push";
 import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
 import { TRANSLATIONS } from "./i18n/translations";
 import AttendanceView from "./components/AttendanceView";
 import WeeklySummaryModal from "./components/WeeklySummaryModal";
 import GroupSwitcher from "./components/GroupSwitcher";
+import PushToggle from "./components/PushToggle";
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -290,6 +298,8 @@ function AppContent() {
   const [events, setEvents] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [polls, setPolls] = useState([]);
+  const [pollVotes, setPollVotes] = useState([]); // one row per person per poll
+  const [eventRsvps, setEventRsvps] = useState([]); // one row per person per event
   const [contacts, setContacts] = useState([]);
   const [collections, setCollections] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -322,12 +332,12 @@ function AppContent() {
   const fetchSeqRef = useRef(0);
   const activeGroupIdRef = useRef(null);
   const lastLoadedGroupIdRef = useRef(null);
+  const pendingDeepLinkRef = useRef(null); // { code, tab } from a shared link
+  const productSearchSeqRef = useRef(0);
 
   useEffect(() => {
     activeGroupIdRef.current = activeGroup?.id || null;
   }, [activeGroup?.id]);
-
-  const currentUserRef = useRef("");
 
   // Recurring Collections State
   const [isRecurringCollection, setIsRecurringCollection] = useState(false);
@@ -361,21 +371,31 @@ function AppContent() {
   const [formAssetLastDate, setFormAssetLastDate] = useState("");
   const [formAssetNotes, setFormAssetNotes] = useState("");
 
+  const myUserId = session?.user?.id || null;
   const currentMembership = groupMembersList.find(
-    (m) => m.user_id === session?.user?.id,
+    (m) => m.user_id === myUserId,
   );
-  const userUnitKey = currentMembership?.unit_key || "";
+  // Until the member list loads, use the membership that came with the group
+  const userUnitKey =
+    (currentMembership ? currentMembership.unit_key : activeGroup?.myUnitKey) ||
+    "";
   const userRelation =
-    currentMembership?.member_relation || profile?.role_badge || "";
+    (currentMembership
+      ? currentMembership.member_relation
+      : activeGroup?.myMemberRelation) ||
+    profile?.role_badge ||
+    "";
 
   const currentUser = profile
-    ? `${profile.display_name}${userUnitKey || userRelation ? ` (${userUnitKey ? userUnitKey : ""}${userUnitKey && userRelation ? " • " : ""}${userRelation})` : ""}`
+    ? buildMemberLabel({
+        displayName: profile.display_name,
+        unitKey: userUnitKey,
+        relation: userRelation,
+      })
     : "";
-  currentUserRef.current = currentUser;
   const isGroupAdmin = activeGroup?.myRole === "admin";
-  const isStaffOrAdmin =
-    isGroupAdmin ||
-    /גננת|סייעת|צוות|מנהל|staff|teacher/i.test(userRelation || "");
+  // Only the role a manager grants counts; the relation text is self-written
+  const isStaffOrAdmin = isGroupAdmin;
 
   const ALL_TABS_CONFIG = [
     { id: "announcements", label: t("tabs.announcements"), icon: Megaphone },
@@ -431,8 +451,11 @@ function AppContent() {
       setActiveTab(targetTab);
     }
     if (targetGroup) {
-      setJoinCodeInput(targetGroup.toUpperCase());
-      setShowJoinModal(true);
+      // Resolved in loadMyGroups, once we know which groups the user is in
+      pendingDeepLinkRef.current = {
+        code: targetGroup.trim().toUpperCase(),
+        tab: targetTab,
+      };
     }
     if (targetTab || targetGroup) {
       window.history.replaceState({}, "", window.location.pathname);
@@ -450,12 +473,36 @@ function AppContent() {
 
     if (isGroupSwitch) {
       setSelectedDateFilter(null);
+      setGroupMembersList([]);
       fetchGroupData(groupId);
     }
 
     loadGroupMembers(groupId);
-    fetchNotifications(groupId);
   }, [activeGroup?.id, session?.user?.id]);
+
+  useEffect(() => {
+    setNotifications([]);
+    if (activeGroup?.id && myUserId) {
+      fetchNotifications(activeGroup.id, myUserId);
+    }
+  }, [activeGroup?.id, myUserId]);
+
+  // A tapped push notification opens its group and tab without reloading
+  useEffect(() => {
+    if (!("serviceWorker" in navigator) || !myUserId) return;
+    const onMessage = (event) => {
+      if (event.data?.type !== "open-link") return;
+      const params = new URL(event.data.url, window.location.origin)
+        .searchParams;
+      const target = groups.find((g) => g.invite_code === params.get("join"));
+      if (!target) return;
+      setActiveGroup(target);
+      if (params.get("tab")) setActiveTab(params.get("tab"));
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () =>
+      navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [myUserId, groups]);
 
   useEffect(() => {
     if (!activeGroup?.id) return;
@@ -504,12 +551,10 @@ function AppContent() {
 
   const labels = getGroupLabels(activeGroup?.type);
 
-  function canManage(ownerName) {
+  function canManage(ownerName, ownerId) {
     if (!currentUser) return false;
     return (
-      isGroupAdmin ||
-      ownerName === currentUser ||
-      ownerName.includes(profile?.display_name || "")
+      isGroupAdmin || isSamePerson(ownerId, ownerName, myUserId, currentUser)
     );
   }
 
@@ -582,12 +627,7 @@ function AppContent() {
         const isDone = status === "done" || status === "completed";
         if (isDone) return false;
 
-        const assignee = task.assigned_to || task.assignee || "";
-        return (
-          assignee === currentUser ||
-          assignee.includes(profile?.display_name || "") ||
-          (session?.user?.id && task.assigned_user_id === session.user.id)
-        );
+        return isTaskMine(task, myUserId, currentUser, profile?.display_name);
       }).length;
     }
 
@@ -595,6 +635,7 @@ function AppContent() {
   }
 
   async function searchRealProducts(queryText) {
+    const searchId = ++productSearchSeqRef.current;
     const clean = queryText.trim();
     if (clean.length < 2) {
       setFilteredCatalogSuggestions([]);
@@ -607,7 +648,7 @@ function AppContent() {
       .order("price", { ascending: true })
       .limit(30);
 
-    if (!data) return;
+    if (!data || searchId !== productSearchSeqRef.current) return;
     const grouped = {};
     data.forEach((row) => {
       if (!grouped[row.product_name]) {
@@ -640,6 +681,8 @@ function AppContent() {
     setEvents([]);
     setRecommendations([]);
     setPolls([]);
+    setPollVotes([]);
+    setEventRsvps([]);
     setContacts([]);
     setCollections([]);
     setTasks([]);
@@ -694,6 +737,16 @@ function AppContent() {
           .select("*")
           .eq("group_id", groupId)
           .order("created_at", { ascending: false }),
+        supabase
+          .from("poll_votes")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("id", { ascending: true }),
+        supabase
+          .from("event_rsvps")
+          .select("*")
+          .eq("group_id", groupId)
+          .order("id", { ascending: true }),
       ]);
 
       if (
@@ -717,6 +770,8 @@ function AppContent() {
       setCollections(pickData(6));
       setTasks(pickData(7));
       setAssets(pickData(8));
+      setPollVotes(pickData(9));
+      setEventRsvps(pickData(10));
     } finally {
       if (requestId === fetchSeqRef.current) {
         setLoading(false);
@@ -729,7 +784,7 @@ function AppContent() {
     setFormAssetName("");
     setFormAssetCategory("מוצרי חשמל");
     setFormAssetInterval("365");
-    setFormAssetLastDate(new Date().toISOString().split("T")[0]);
+    setFormAssetLastDate(toLocalIso());
     setFormAssetNotes("");
     setShowAssetModal(true);
   }
@@ -758,14 +813,17 @@ function AppContent() {
     };
 
     if (editingAsset) {
-      setAssets((prev) =>
-        prev.map((a) => (a.id === editingAsset.id ? { ...a, ...payload } : a)),
-      );
       const { error } = await supabase
         .from("assets")
         .update(payload)
         .eq("id", editingAsset.id);
-      if (error) console.error("Error updating asset:", error.message);
+      if (error) {
+        alert("שגיאה בשמירת הנכס: " + error.message);
+        return;
+      }
+      setAssets((prev) =>
+        prev.map((a) => (a.id === editingAsset.id ? { ...a, ...payload } : a)),
+      );
     } else {
       const { data, error } = await supabase
         .from("assets")
@@ -775,7 +833,9 @@ function AppContent() {
 
       if (error) {
         alert("שגיאה בשמירת הנכס: " + error.message);
-      } else if (data) {
+        return;
+      }
+      if (data) {
         setAssets((prev) => [data, ...prev]);
       }
     }
@@ -790,7 +850,7 @@ function AppContent() {
 
   async function handleMarkServicedToday(asset) {
     if (!asset?.id) return;
-    const todayIso = new Date().toISOString().split("T")[0];
+    const todayIso = toLocalIso();
 
     const { data, error } = await supabase
       .from("assets")
@@ -813,7 +873,7 @@ function AppContent() {
 
     const targetDate = poll.expires_at
       ? poll.expires_at.split("T")[0]
-      : new Date().toISOString().split("T")[0];
+      : toLocalIso();
 
     const newEventPayload = {
       group_id: activeGroup.id,
@@ -826,7 +886,7 @@ function AppContent() {
       location: "ייקבע בהמשך",
       checklist: [],
       organizer: currentUser,
-      rsvps: { going: [currentUser], maybe: [], declined: [] },
+      rsvps: { going: [], maybe: [], declined: [] },
     };
 
     const { data, error } = await supabase
@@ -836,13 +896,15 @@ function AppContent() {
       .single();
 
     if (!error && data) {
-      setEvents((prev) => [...prev, data]);
+      // Realtime may already have delivered this row
+      setEvents((prev) => [...prev.filter((ev) => ev.id !== data.id), data]);
+      await saveRsvp(data, "going");
       alert(
         `הסקר הומר בהצלחה לאירוע ביומן לתאריך ${formatHebrewDate(targetDate)}! 🎉`,
       );
       setActiveTab("events");
     } else {
-      console.error("שגיאה בהמרת סקר לאירוע:", error?.message);
+      alert("שגיאה בהמרת סקר לאירוע: " + (error?.message || ""));
     }
   }
 
@@ -865,6 +927,8 @@ function AppContent() {
         setProfile(null);
         setGroups([]);
         setActiveGroup(null);
+        setGroupMembersList([]);
+        lastLoadedGroupIdRef.current = null;
         setAuthLoading(false);
       }
     });
@@ -873,26 +937,28 @@ function AppContent() {
   }, []);
 
   async function fetchUserProfile(user) {
-    const { data } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", user.id)
-      .single();
-    if (data) {
-      setProfile(data);
-    } else {
-      const fallbackName = user.email.split("@")[0];
-      const { data: newProf } = await supabase
+    const loadProfile = () =>
+      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
+
+    let { data: userProfile, error } = await loadProfile();
+
+    if (!userProfile && !error) {
+      const meta = user.user_metadata || {};
+      const { data: created } = await supabase
         .from("profiles")
         .insert({
           id: user.id,
-          display_name: fallbackName,
-          role_badge: "חבר קבוצה",
+          display_name:
+            meta.display_name || meta.full_name || user.email?.split("@")[0],
+          role_badge: meta.role_badge || DEFAULT_ROLE_BADGE,
         })
         .select()
-        .single();
-      setProfile(newProf);
+        .maybeSingle();
+      // The insert fails if a parallel auth event already created the profile
+      userProfile = created || (await loadProfile()).data;
     }
+
+    if (userProfile) setProfile(userProfile);
     setAuthLoading(false);
   }
 
@@ -913,24 +979,19 @@ function AppContent() {
     }
 
     if (authMode === "signup") {
-      const { data, error } = await supabase.auth.signUp({ email, password });
-      if (error) {
-        setAuthError(error.message);
-        setAuthLoading(false);
-        return;
-      }
-      if (data?.user) {
-        const { data: newProf } = await supabase
-          .from("profiles")
-          .insert({
-            id: data.user.id,
+      // The profile row is created from this metadata in fetchUserProfile
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
             display_name: displayName.trim() || email.split("@")[0],
-            role_badge: roleBadge.trim() || "חבר קבוצה",
-          })
-          .select()
-          .single();
-        setProfile(newProf);
-      }
+            role_badge: roleBadge.trim() || DEFAULT_ROLE_BADGE,
+          },
+        },
+      });
+      if (error) setAuthError(error.message);
+      else if (!data?.session) setAuthMessage(t("auth.confirmSent"));
     } else {
       const { error } = await supabase.auth.signInWithPassword({
         email,
@@ -957,6 +1018,12 @@ function AppContent() {
   }
 
   async function handleLogout() {
+    // Otherwise this device would keep getting this person's notifications
+    try {
+      await disablePush();
+    } catch (err) {
+      console.warn("push off:", err);
+    }
     await supabase.auth.signOut();
   }
 
@@ -1011,7 +1078,7 @@ function AppContent() {
     if (session?.user) loadMyGroups(session.user.id);
   }, [session?.user?.id]);
 
-  async function loadMyGroups(userId) {
+  async function loadMyGroups(userId, joinedCode = null) {
     setLoading(true);
     const { data } = await supabase
       .from("group_members")
@@ -1053,13 +1120,28 @@ function AppContent() {
             myMemberRelation: row.member_relation,
           };
         });
+      const deepLink = pendingDeepLinkRef.current;
+      const targetCode = joinedCode || deepLink?.code;
+      const target =
+        targetCode && formatted.find((g) => g.invite_code === targetCode);
+
       setGroups(formatted);
       setActiveGroup(
-        (prev) => formatted.find((g) => g.id === prev?.id) || formatted[0],
+        (prev) =>
+          target || formatted.find((g) => g.id === prev?.id) || formatted[0],
       );
+      if (target && deepLink?.code === target.invite_code) {
+        if (deepLink.tab) setActiveTab(deepLink.tab);
+        pendingDeepLinkRef.current = null;
+      }
     } else {
       setGroups([]);
       setActiveGroup(null);
+    }
+    // Shared link to a group the user has not joined yet
+    if (pendingDeepLinkRef.current) {
+      setJoinCodeInput(pendingDeepLinkRef.current.code);
+      setShowJoinModal(true);
     }
     setLoading(false);
   }
@@ -1137,7 +1219,8 @@ function AppContent() {
       return;
     }
 
-    await loadMyGroups(session.user.id);
+    await loadMyGroups(session.user.id, cleanCode);
+    pendingDeepLinkRef.current = null;
     setShowJoinModal(false);
     setJoinCodeInput("");
     if (window.location.search.includes("join=")) {
@@ -1177,10 +1260,17 @@ function AppContent() {
         : null;
 
     const updatedFields = isTaken
-      ? { status: "AVAILABLE", reserved_by: null, price: null, store: null }
+      ? {
+          status: "AVAILABLE",
+          reserved_by: null,
+          reserved_by_id: null,
+          price: null,
+          store: null,
+        }
       : {
           status: "RESERVED",
           reserved_by: currentUser,
+          reserved_by_id: myUserId,
           price: numericPrice,
           store: store || null,
         };
@@ -1421,7 +1511,7 @@ function AppContent() {
         (payload) => {
           if (
             payload.new.group_id === activeGroupIdRef.current &&
-            payload.new.recipient_user === currentUserRef.current
+            payload.new.recipient_user_id === myUserId
           ) {
             setNotifications((prev) =>
               prev.some((n) => n.id === payload.new.id)
@@ -1490,14 +1580,45 @@ function AppContent() {
     };
   }, [activeGroup?.id]);
 
-  async function fetchNotifications(groupId = activeGroupIdRef.current) {
-    const userLabel = currentUserRef.current;
-    if (!groupId || !userLabel) return;
+  // Live votes and RSVPs. Rows are never deleted (a withdrawn vote has no
+  // option), so inserts and updates cover everything.
+  useEffect(() => {
+    const groupId = activeGroup?.id;
+    if (!groupId) return;
+
+    const channel = supabase.channel(`realtime-responses-${groupId}`);
+    [
+      ["poll_votes", setPollVotes],
+      ["event_rsvps", setEventRsvps],
+    ].forEach(([table, setRows]) => {
+      channel.on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table,
+          filter: `group_id=eq.${groupId}`,
+        },
+        (payload) => {
+          if (activeGroupIdRef.current === groupId && payload.new?.id) {
+            setRows((prev) => upsertRow(prev, payload.new));
+          }
+        },
+      );
+    });
+    channel.subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [activeGroup?.id]);
+
+  async function fetchNotifications(groupId, userId) {
     const { data } = await supabase
       .from("notifications")
       .select("*")
       .eq("group_id", groupId)
-      .eq("recipient_user", userLabel)
+      .eq("recipient_user_id", userId)
       .order("created_at", { ascending: false })
       .limit(15);
     if (groupId === activeGroupIdRef.current) {
@@ -1505,28 +1626,27 @@ function AppContent() {
     }
   }
 
-  async function sendTargetedNotification(recipient, message) {
-    const groupId = activeGroupIdRef.current;
-    const userLabel = currentUserRef.current;
-    if (!recipient || recipient === userLabel || !groupId) return;
-    await supabase.from("notifications").insert({
-      group_id: groupId,
-      recipient_user: recipient,
-      actor_user: userLabel,
+  function notifyMembers(recipientIds, message, options) {
+    return sendNotifications({
+      groupId: activeGroupIdRef.current,
+      actorId: myUserId,
+      actorLabel: currentUser,
+      members: groupMembersList,
+      recipientIds,
       message,
+      ...options,
     });
   }
 
   async function markAllNotifsRead() {
     const groupId = activeGroupIdRef.current;
-    const userLabel = currentUserRef.current;
-    if (!groupId || !userLabel) return;
+    if (!groupId || !myUserId) return;
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     await supabase
       .from("notifications")
       .update({ is_read: true })
       .eq("group_id", groupId)
-      .eq("recipient_user", userLabel)
+      .eq("recipient_user_id", myUserId)
       .eq("is_read", false);
   }
 
@@ -1554,9 +1674,10 @@ function AppContent() {
       .eq("id", col.id);
 
     if (!existingEntry) {
-      await sendTargetedNotification(
-        col.creator,
+      await notifyMembers(
+        [col.owner_id],
         `💳 ${currentUser} סימן/ה תשלום (${col.amount} ₪) עבור ${unitName} ב"${col.title}"`,
+        { kind: "info", tab: "collections" },
       );
     }
   }
@@ -1569,15 +1690,11 @@ function AppContent() {
 
     let sentCount = 0;
     for (const unit of unpaidUnits) {
-      for (const memberLabel of unit.members) {
-        if (memberLabel && memberLabel !== currentUser) {
-          await sendTargetedNotification(
-            memberLabel,
-            `💳 תזכורת שקטה: טרם סומן תשלום (${col.amount} ₪) עבור ${unit.unitName} ב"${col.title}"`,
-          );
-          sentCount++;
-        }
-      }
+      sentCount += await notifyMembers(
+        unit.members.map((m) => m.userId),
+        `💳 תזכורת שקטה: טרם סומן תשלום (${col.amount} ₪) עבור ${unit.unitName} ב"${col.title}"`,
+        { tab: "collections" },
+      );
     }
     alert(
       `נשלחה תזכורת שקטה ל-${sentCount} חברים המשויכים ליחידות שטרם שילמו.`,
@@ -1596,77 +1713,8 @@ function AppContent() {
     return timeStr ? `${formatted}, ${timeStr}` : formatted;
   }
 
-  function getGoogleCalendarUrl(ev) {
-    const baseDate = ev.event_date || new Date().toISOString().split("T")[0];
-    const cleanStart = baseDate.replace(/-/g, "");
-    const isMultiDay = ev.end_date && ev.end_date > baseDate;
-
-    let datesParam = "";
-    if (isMultiDay) {
-      const endPlusOne = new Date(`${ev.end_date}T00:00:00`);
-      endPlusOne.setDate(endPlusOne.getDate() + 1);
-      const cleanEnd = endPlusOne.toISOString().split("T")[0].replace(/-/g, "");
-      datesParam = `${cleanStart}/${cleanEnd}`;
-    } else {
-      const [hh, mm] = (ev.event_time || "10:00").split(":");
-      const startStr = `${cleanStart}T${hh.padStart(2, "0")}${mm.padStart(2, "0")}00`;
-      const endHour = String((parseInt(hh, 10) + 2) % 24).padStart(2, "0");
-      const endStr = `${cleanStart}T${endHour}${mm.padStart(2, "0")}00`;
-      datesParam = `${startStr}/${endStr}`;
-    }
-
-    const params = new URLSearchParams({
-      action: "TEMPLATE",
-      text: ev.title,
-      dates: datesParam,
-      details: ev.description || "",
-      location: ev.location || "",
-    });
-    return `https://calendar.google.com/calendar/render?${params.toString()}`;
-  }
-
   function downloadIcsFile(ev) {
-    const baseDate = ev.event_date || new Date().toISOString().split("T")[0];
-    const cleanStart = baseDate.replace(/-/g, "");
-    const isMultiDay = ev.end_date && ev.end_date > baseDate;
-
-    let dtStartLine = "";
-    let dtEndLine = "";
-    let dtStampStr = `${cleanStart}T090000`;
-
-    if (isMultiDay) {
-      const endPlusOne = new Date(`${ev.end_date}T00:00:00`);
-      endPlusOne.setDate(endPlusOne.getDate() + 1);
-      const cleanEnd = endPlusOne.toISOString().split("T")[0].replace(/-/g, "");
-      dtStartLine = `DTSTART;VALUE=DATE:${cleanStart}`;
-      dtEndLine = `DTEND;VALUE=DATE:${cleanEnd}`;
-    } else {
-      const [hh, mm] = (ev.event_time || "10:00").split(":");
-      const startStr = `${cleanStart}T${hh.padStart(2, "0")}${mm.padStart(2, "0")}00`;
-      const endHour = String((parseInt(hh, 10) + 2) % 24).padStart(2, "0");
-      const endStr = `${cleanStart}T${endHour}${mm.padStart(2, "0")}00`;
-      dtStartLine = `DTSTART:${startStr}`;
-      dtEndLine = `DTEND:${endStr}`;
-      dtStampStr = startStr;
-    }
-
-    const icsContent = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//QuietGroups//Community Calendar//HE",
-      "BEGIN:VEVENT",
-      `UID:${ev.id}@quietgroups.app`,
-      `DTSTAMP:${dtStampStr}`,
-      dtStartLine,
-      dtEndLine,
-      `SUMMARY:${ev.title}`,
-      `DESCRIPTION:${(ev.description || "").replace(/\n/g, "\\n")}`,
-      `LOCATION:${ev.location || ""}`,
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n");
-
-    const blob = new Blob([icsContent], {
+    const blob = new Blob([buildIcsContent(ev)], {
       type: "text/calendar;charset=utf-8",
     });
     const url = URL.createObjectURL(blob);
@@ -1682,7 +1730,7 @@ function AppContent() {
   function getFutureDateString(days) {
     const d = new Date();
     d.setDate(d.getDate() + days);
-    return d.toISOString().split("T")[0];
+    return toLocalIso(d);
   }
 
   function setQuickExpiryDays(days) {
@@ -1756,8 +1804,8 @@ function AppContent() {
       }
 
       const updatedGroupFromDb = {
+        ...editingGroup, // keeps my role / unit / relation
         ...data[0],
-        myRole: editingGroup.myRole || "admin",
       };
 
       setGroups((prev) =>
@@ -1805,13 +1853,22 @@ function AppContent() {
     )
       return;
     const deletedId = activeGroup.id;
-    await supabase.from("groups").delete().eq("id", deletedId);
+    const { error } = await supabase
+      .from("groups")
+      .delete()
+      .eq("id", deletedId);
+    if (error) {
+      alert("שגיאה במחיקת הקבוצה: " + error.message);
+      return;
+    }
     const remaining = groups.filter((g) => g.id !== deletedId);
     setGroups(remaining);
     setActiveGroup(remaining[0] || null);
   }
 
   function openCreateItemModal(overrideDateOrData = null) {
+    productSearchSeqRef.current++;
+    setFilteredCatalogSuggestions([]);
     setEditingItem(null);
     setIsRecurringCollection(false);
     setRecurringMonthsCount(activeGroup?.type === "kindergarten" ? "10" : "3");
@@ -1901,7 +1958,11 @@ function AppContent() {
       .select();
 
     if (!error && data) {
-      setExchangeItems((prev) => [...data, ...prev]);
+      const addedIds = new Set(data.map((row) => row.id));
+      setExchangeItems((prev) => [
+        ...data,
+        ...prev.filter((item) => !addedIds.has(item.id)),
+      ]);
       alert(`נוספו בהצלחה ${data.length} פריטים לרשימת הקניות! 🛒`);
     } else if (error) {
       alert("שגיאה בהוספת פריטי הערכה: " + error.message);
@@ -1909,6 +1970,8 @@ function AppContent() {
   }
 
   function openEditItemModal(item) {
+    productSearchSeqRef.current++;
+    setFilteredCatalogSuggestions([]);
     setEditingItem(item);
     setFormTitle(item.title || item.question || item.name || "");
     setFormExpiresAt(item.expires_at ? item.expires_at.split("T")[0] : "");
@@ -1931,6 +1994,10 @@ function AppContent() {
       setFormCategory(item.category || "");
       setFormDesc(item.description || "");
       setFormExtra(item.location_or_phone || "");
+    } else if (activeTab === "polls") {
+      setPollOptionsText(
+        (item.options || []).map(getPollOptionText).join("\n"),
+      );
     } else if (activeTab === "contacts") {
       setFormCategory(item.role || "");
       setFormExtra(item.phone || "");
@@ -1957,6 +2024,12 @@ function AppContent() {
 
       let savedItemData = null;
 
+      const saveOrThrow = async (query) => {
+        const { data, error } = await query;
+        if (error) throw new Error(error.message);
+        return data;
+      };
+
       const mergeById = (prev, row, prepend = true) => {
         if (!row?.id) return prev;
         const exists = prev.some((item) => item.id === row.id);
@@ -1974,26 +2047,30 @@ function AppContent() {
           expires_at: expiresIso,
         };
         if (editingItem) {
+          await saveOrThrow(
+            supabase
+              .from("announcements")
+              .update(payload)
+              .eq("id", editingItem.id),
+          );
           setAnnouncements((prev) =>
             prev.map((a) =>
               a.id === editingItem.id ? { ...a, ...payload } : a,
             ),
           );
-          await supabase
-            .from("announcements")
-            .update(payload)
-            .eq("id", editingItem.id);
         } else {
-          const { data } = await supabase
-            .from("announcements")
-            .insert({
-              ...payload,
-              group_id: activeGroup.id,
-              author: currentUser,
-              pinned: true,
-            })
-            .select()
-            .single();
+          const data = await saveOrThrow(
+            supabase
+              .from("announcements")
+              .insert({
+                ...payload,
+                group_id: activeGroup.id,
+                author: currentUser,
+                pinned: true,
+              })
+              .select()
+              .single(),
+          );
           if (data) {
             setAnnouncements((prev) => mergeById(prev, data, true));
             savedItemData = data;
@@ -2013,40 +2090,44 @@ function AppContent() {
             : formDesc || "מצב מצוין";
         const payload = {
           title: formTitle,
-          category: formCategory || defaultCat,
+          // The supplies tab is defined by this category, so it can't vary
+          category: isSuppliesTab ? defaultCat : formCategory || defaultCat,
           condition: defaultDesc,
           expires_at: expiresIso,
         };
         if (editingItem) {
+          await saveOrThrow(
+            supabase
+              .from("exchange_items")
+              .update(payload)
+              .eq("id", editingItem.id),
+          );
           setExchangeItems((prev) =>
             prev.map((i) =>
               i.id === editingItem.id ? { ...i, ...payload } : i,
             ),
           );
-          await supabase
-            .from("exchange_items")
-            .update(payload)
-            .eq("id", editingItem.id);
         } else {
-          const { data } = await supabase
-            .from("exchange_items")
-            .insert({
-              ...payload,
-              group_id: activeGroup.id,
-              owner_name: currentUser,
-              status: "AVAILABLE",
-              emoji: isSuppliesTab ? "🛒" : labels.exchangeEmoji,
-            })
-            .select()
-            .single();
+          const data = await saveOrThrow(
+            supabase
+              .from("exchange_items")
+              .insert({
+                ...payload,
+                group_id: activeGroup.id,
+                owner_name: currentUser,
+                status: "AVAILABLE",
+                emoji: isSuppliesTab ? "🛒" : labels.exchangeEmoji,
+              })
+              .select()
+              .single(),
+          );
           if (data) {
             setExchangeItems((prev) => mergeById(prev, data, true));
             savedItemData = data;
           }
         }
       } else if (activeTab === "events") {
-        const chosenDate =
-          formCategory || new Date().toISOString().split("T")[0];
+        const chosenDate = formCategory || toLocalIso();
         const chosenEndDate =
           formEndDate && formEndDate >= chosenDate ? formEndDate : chosenDate;
         const isMultiDay = chosenEndDate > chosenDate;
@@ -2067,6 +2148,9 @@ function AppContent() {
           expires_at: chosenEndDate,
         };
         if (editingItem) {
+          await saveOrThrow(
+            supabase.from("events").update(payload).eq("id", editingItem.id),
+          );
           setEvents((prev) =>
             prev
               .map((ev) =>
@@ -2078,21 +2162,19 @@ function AppContent() {
                 ),
               ),
           );
-          await supabase
-            .from("events")
-            .update(payload)
-            .eq("id", editingItem.id);
         } else {
-          const { data } = await supabase
-            .from("events")
-            .insert({
-              ...payload,
-              group_id: activeGroup.id,
-              organizer: currentUser,
-              rsvps: { going: [currentUser], maybe: [], declined: [] },
-            })
-            .select()
-            .single();
+          const data = await saveOrThrow(
+            supabase
+              .from("events")
+              .insert({
+                ...payload,
+                group_id: activeGroup.id,
+                organizer: currentUser,
+                rsvps: { going: [], maybe: [], declined: [] },
+              })
+              .select()
+              .single(),
+          );
           if (data) {
             setEvents((prev) =>
               mergeById(prev, data, false).sort((a, b) =>
@@ -2101,6 +2183,7 @@ function AppContent() {
                 ),
               ),
             );
+            await saveRsvp(data, "going");
             savedItemData = data;
           }
         }
@@ -2113,51 +2196,73 @@ function AppContent() {
           expires_at: expiresIso,
         };
         if (editingItem) {
+          await saveOrThrow(
+            supabase
+              .from("recommendations")
+              .update(payload)
+              .eq("id", editingItem.id),
+          );
           setRecommendations((prev) =>
             prev.map((r) =>
               r.id === editingItem.id ? { ...r, ...payload } : r,
             ),
           );
-          await supabase
-            .from("recommendations")
-            .update(payload)
-            .eq("id", editingItem.id);
         } else {
-          const { data } = await supabase
-            .from("recommendations")
-            .insert({
-              ...payload,
-              group_id: activeGroup.id,
-              author: currentUser,
-              upvotes: [currentUser],
-              emoji: "⭐",
-            })
-            .select()
-            .single();
+          const data = await saveOrThrow(
+            supabase
+              .from("recommendations")
+              .insert({
+                ...payload,
+                group_id: activeGroup.id,
+                author: currentUser,
+                upvotes: [currentUser],
+                emoji: "⭐",
+              })
+              .select()
+              .single(),
+          );
           if (data) {
             setRecommendations((prev) => mergeById(prev, data, true));
             savedItemData = data;
           }
         }
       } else if (activeTab === "polls") {
-        const parsedOptions = pollOptionsText
+        const optionTexts = pollOptionsText
           .split("\n")
           .map((line) => line.trim())
-          .filter(Boolean)
-          .map((text, idx) => ({ id: idx + 1, text, votes: [] }));
+          .filter(Boolean);
 
-        const { data } = await supabase
-          .from("polls")
-          .insert({
-            group_id: activeGroup.id,
-            creator: currentUser,
+        if (editingItem) {
+          // Use the latest copy so votes cast while editing are kept
+          const currentPoll =
+            polls.find((p) => p.id === editingItem.id) || editingItem;
+          const payload = {
             question: formTitle,
-            options: parsedOptions,
+            options: mergePollOptions(currentPoll, optionTexts),
             expires_at: expiresIso,
-          })
-          .select()
-          .single();
-        if (data) {
+          };
+          await saveOrThrow(
+            supabase.from("polls").update(payload).eq("id", editingItem.id),
+          );
+          setPolls((prev) =>
+            prev.map((p) =>
+              p.id === editingItem.id ? { ...p, ...payload } : p,
+            ),
+          );
+        } else {
+          const data = await saveOrThrow(
+            supabase
+              .from("polls")
+              .insert({
+                group_id: activeGroup.id,
+                creator: currentUser,
+                question: formTitle,
+                options: mergePollOptions(null, optionTexts),
+                expires_at: expiresIso,
+              })
+              .select()
+              .single(),
+          );
           setPolls((prev) => mergeById(prev, data, true));
           savedItemData = data;
         }
@@ -2176,15 +2281,17 @@ function AppContent() {
             payment_link: cleanLink,
             due_date: formExpiresAt || null,
           };
+          await saveOrThrow(
+            supabase
+              .from("collections")
+              .update(payload)
+              .eq("id", editingItem.id),
+          );
           setCollections((prev) =>
             prev.map((c) =>
               c.id === editingItem.id ? { ...c, ...payload } : c,
             ),
           );
-          await supabase
-            .from("collections")
-            .update(payload)
-            .eq("id", editingItem.id);
         } else if (isRecurringCollection) {
           const monthsCount = Math.min(
             24,
@@ -2254,7 +2361,7 @@ function AppContent() {
           }
 
           if (error) {
-            alert("שגיאה ביצירת סדרת הגבייה: " + error.message);
+            throw new Error(error.message);
           } else if (data && data.length > 0) {
             setCollections((prev) => {
               let next = prev;
@@ -2275,11 +2382,9 @@ function AppContent() {
             creator: currentUser,
             paid_users: [],
           };
-          const { data } = await supabase
-            .from("collections")
-            .insert(payload)
-            .select()
-            .single();
+          const data = await saveOrThrow(
+            supabase.from("collections").insert(payload).select().single(),
+          );
           if (data) {
             setCollections((prev) => mergeById(prev, data, true));
             savedItemData = data;
@@ -2350,6 +2455,8 @@ function AppContent() {
       }
     } catch (err) {
       console.error("שגיאה בשמירת הפריט:", err);
+      // The modal stays open so nothing the user typed is lost
+      alert("שגיאה בשמירת הפריט: " + err.message);
     } finally {
       savingLockRef.current = false;
       setIsSaving(false);
@@ -2371,7 +2478,11 @@ function AppContent() {
       setCollections((prev) => prev.filter((c) => c.id !== id));
     if (table === "contacts")
       setContacts((prev) => prev.filter((c) => c.id !== id));
-    await supabase.from(table).delete().eq("id", id);
+    const { error } = await supabase.from(table).delete().eq("id", id);
+    if (error) {
+      alert("שגיאה במחיקת הפריט: " + error.message);
+      fetchGroupData(activeGroupIdRef.current); // restore the removed row
+    }
   }
 
   async function addInlineChecklistItem(event) {
@@ -2406,121 +2517,81 @@ function AppContent() {
   }
 
   async function handleVotePoll(poll, optionId) {
-    const options = poll.options || [];
-    const baseName = profile?.display_name || currentUser;
-    const usesNestedVotes = options.some(
-      (opt) => typeof opt === "object" && opt !== null && "votes" in opt,
+    if (!currentUser || !myUserId || !poll?.id) return;
+    const optionKey = String(optionId);
+    const myVote = pollVotes.find(
+      (v) => v.poll_id === poll.id && v.user_id === myUserId,
     );
-
-    if (usesNestedVotes) {
-      const updatedOptions = options.map((opt, idx) => {
-        const currentId = opt.id !== undefined ? opt.id : idx;
-        const currentVotes = Array.isArray(opt.votes) ? opt.votes : [];
-        const alreadyVotedThis = currentVotes.some((u) => u.includes(baseName));
-
-        if (currentId === optionId) {
-          return {
-            ...opt,
-            votes: alreadyVotedThis
-              ? currentVotes.filter((u) => !u.includes(baseName))
-              : [
-                  ...currentVotes.filter((u) => !u.includes(baseName)),
-                  currentUser,
-                ],
-          };
-        }
-        return {
-          ...opt,
-          votes: currentVotes.filter((u) => !u.includes(baseName)),
-        };
-      });
-
-      setPolls((prev) =>
-        prev.map((p) =>
-          p.id === poll.id ? { ...p, options: updatedOptions } : p,
-        ),
-      );
-      await supabase
-        .from("polls")
-        .update({ options: updatedOptions })
-        .eq("id", poll.id);
-    } else {
-      const votesMap = { ...(poll.votes || {}) };
-      let alreadyVotedKey = null;
-
-      Object.keys(votesMap).forEach((key) => {
-        if (Array.isArray(votesMap[key])) {
-          if (votesMap[key].some((u) => u.includes(baseName))) {
-            alreadyVotedKey = key;
-          }
-          votesMap[key] = votesMap[key].filter((u) => !u.includes(baseName));
-        }
-      });
-
-      if (alreadyVotedKey !== String(optionId)) {
-        votesMap[optionId] = [...(votesMap[optionId] || []), currentUser];
-      }
-
-      setPolls((prev) =>
-        prev.map((p) => (p.id === poll.id ? { ...p, votes: votesMap } : p)),
-      );
-      await supabase
-        .from("polls")
-        .update({ votes: votesMap })
-        .eq("id", poll.id);
-    }
-  }
-
-  async function handleRsvp(ev, status) {
-    if (!currentUser || !ev?.id) return;
-
-    const getBaseName = (fullName) =>
-      (fullName || "").split("(")[0].trim().split(" ")[0].trim().toLowerCase();
-
-    const myBase = getBaseName(currentUser);
-
-    const cleanGoing = (ev.rsvps?.going || []).filter(
-      (name) => getBaseName(name) !== myBase,
-    );
-    const cleanMaybe = (ev.rsvps?.maybe || []).filter(
-      (name) => getBaseName(name) !== myBase,
-    );
-    const cleanDeclined = (ev.rsvps?.declined || []).filter(
-      (name) => getBaseName(name) !== myBase,
-    );
-
-    const updatedRsvps = {
-      going: status === "going" ? [...cleanGoing, currentUser] : cleanGoing,
-      maybe: status === "maybe" ? [...cleanMaybe, currentUser] : cleanMaybe,
-      declined:
-        status === "declined" ? [...cleanDeclined, currentUser] : cleanDeclined,
-    };
-
-    const targetGroupId = activeGroupIdRef.current;
-    if (!targetGroupId) return;
 
     const { data, error } = await supabase
-      .from("events")
-      .update({ rsvps: updatedRsvps })
-      .eq("id", ev.id)
-      .eq("group_id", targetGroupId)
+      .from("poll_votes")
+      .upsert(
+        {
+          poll_id: poll.id,
+          group_id: poll.group_id,
+          user_id: myUserId,
+          label: currentUser,
+          // Tapping my current choice again withdraws the vote
+          option_key: myVote?.option_key === optionKey ? null : optionKey,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "poll_id,user_id" },
+      )
       .select()
       .single();
 
-    if (!error && data && activeGroupIdRef.current === targetGroupId) {
-      setEvents((prev) =>
-        prev.map((item) => (item.id === ev.id ? data : item)),
-      );
+    if (error) {
+      alert("שגיאה בשמירת ההצבעה: " + error.message);
+    } else if (activeGroupIdRef.current === poll.group_id) {
+      setPollVotes((prev) => upsertRow(prev, data));
     }
+  }
+
+  async function saveRsvp(ev, status) {
+    const { data, error } = await supabase
+      .from("event_rsvps")
+      .upsert(
+        {
+          event_id: ev.id,
+          group_id: ev.group_id,
+          user_id: myUserId,
+          label: currentUser,
+          status,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "event_id,user_id" },
+      )
+      .select()
+      .single();
+
+    if (!error && activeGroupIdRef.current === ev.group_id) {
+      setEventRsvps((prev) => upsertRow(prev, data));
+    }
+    return error;
+  }
+
+  async function handleRsvp(ev, status) {
+    if (!currentUser || !myUserId || !ev?.id) return;
+    const error = await saveRsvp(ev, status);
+    if (error) alert("שגיאה בשמירת אישור ההגעה: " + error.message);
   }
 
   async function toggleChecklistItem(event, itemId) {
     let takenItemName = "";
     const updatedList = (event.checklist || []).map((c) => {
       if (c.id === itemId) {
-        const isTaking = c.assignedTo !== currentUser;
+        const isTaking = !isSamePerson(
+          c.assignedToId,
+          c.assignedTo,
+          myUserId,
+          currentUser,
+        );
         if (isTaking) takenItemName = c.item;
-        return { ...c, assignedTo: isTaking ? currentUser : null };
+        return {
+          ...c,
+          assignedTo: isTaking ? currentUser : null,
+          assignedToId: isTaking ? myUserId : null,
+        };
       }
       return c;
     });
@@ -2536,30 +2607,28 @@ function AppContent() {
       .eq("id", event.id);
 
     if (takenItemName) {
-      await sendTargetedNotification(
-        event.organizer,
+      await notifyMembers(
+        [event.owner_id],
         `${currentUser} התנדב/ה להביא "${takenItemName}" ל${event.title}`,
+        { kind: "info", tab: "events" },
       );
     }
   }
 
   async function sendEventReminder(ev) {
-    const goingList = ev.rsvps?.going || [];
-    if (goingList.length === 0) {
+    const goingIds = eventRsvps
+      .filter((r) => r.event_id === ev.id && r.status === "going")
+      .map((r) => r.user_id);
+    if (goingIds.length === 0) {
       alert("אין עדיין משתתפים שאישרו הגעה לאירוע זה.");
       return;
     }
 
-    let sentCount = 0;
-    for (const participant of goingList) {
-      if (participant !== currentUser) {
-        await sendTargetedNotification(
-          participant,
-          `🔔 תזכורת לקראת האירוע "${ev.title}" שמתקיים ב-${ev.date_str || ev.event_date}`,
-        );
-        sentCount++;
-      }
-    }
+    const sentCount = await notifyMembers(
+      goingIds,
+      `🔔 תזכורת לקראת האירוע "${ev.title}" שמתקיים ב-${ev.date_str || ev.event_date}`,
+      { tab: "events" },
+    );
     alert(`נשלחה תזכורת שקטה ל-${sentCount} משתתפים שאישרו הגעה.`);
   }
 
@@ -2831,7 +2900,7 @@ function AppContent() {
 
                   {showNotifDropdown && (
                     <div
-                      className={`absolute ${isRTL ? "left-0" : "right-0"} mt-2 w-72 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50`}
+                      className={`fixed inset-x-3 top-14 sm:absolute sm:top-auto sm:w-72 ${isRTL ? "sm:left-0 sm:right-auto" : "sm:right-0 sm:left-auto"} mt-2 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50`}
                     >
                       <div className="flex justify-between items-center border-b pb-2 mb-2">
                         <span className="font-bold text-xs text-slate-700">
@@ -2844,6 +2913,7 @@ function AppContent() {
                           {t("common.close")}
                         </button>
                       </div>
+                      <PushToggle />
                       {notifications.length === 0 ? (
                         <p className="text-xs text-slate-400 py-4 text-center">
                           {t("notifications.empty")}
@@ -3191,6 +3261,7 @@ function AppContent() {
                           : exchangeItems
                       }
                       currentUser={currentUser}
+                      myUserId={myUserId}
                       canManage={canManage}
                       showExpired={showExpired}
                       groupId={activeGroup?.id}
@@ -3214,6 +3285,7 @@ function AppContent() {
                     <ExchangeView
                       exchangeItems={suppliesOnlyItems}
                       currentUser={currentUser}
+                      myUserId={myUserId}
                       canManage={isStaffOrAdmin ? () => true : () => false}
                       canAdd={isStaffOrAdmin}
                       showExpired={showExpired}
@@ -3243,8 +3315,9 @@ function AppContent() {
                   {activeTab === "events" && (
                     <EventsView
                       events={events}
-                      activeGroup={activeGroup}
+                      eventRsvps={eventRsvps}
                       currentUser={currentUser}
+                      myUserId={myUserId}
                       groupCode={activeGroup?.invite_code}
                       groupMembersList={groupMembersList}
                       canManage={canManage}
@@ -3272,7 +3345,9 @@ function AppContent() {
                   {activeTab === "polls" && (
                     <PollsView
                       polls={polls}
-                      currentUser={currentUser}
+                      pollVotes={pollVotes}
+                      myUserId={myUserId}
+                      groupMembersList={groupMembersList}
                       canManage={canManage}
                       showExpired={showExpired}
                       groupCode={activeGroup?.invite_code}
@@ -3291,6 +3366,7 @@ function AppContent() {
                       collections={collections}
                       activeGroup={activeGroup}
                       currentUser={currentUser}
+                      myUserId={myUserId}
                       userUnitKey={userUnitKey}
                       userRoleBadge={profile?.role_badge || ""}
                       groupMembersList={groupMembersList}
@@ -3336,6 +3412,7 @@ function AppContent() {
                     <TasksView
                       activeGroup={activeGroup}
                       currentUser={currentUser}
+                      myUserId={myUserId}
                       displayName={profile?.display_name}
                       groupMembersList={groupMembersList}
                       events={events}
@@ -3642,7 +3719,10 @@ function AppContent() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowJoinModal(false)}
+                  onClick={() => {
+                    pendingDeepLinkRef.current = null;
+                    setShowJoinModal(false);
+                  }}
                   className="px-4 py-2.5 bg-slate-100 text-slate-600 rounded-xl text-sm"
                 >
                   {t("common.cancel")}

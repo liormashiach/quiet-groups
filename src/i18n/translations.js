@@ -43,6 +43,7 @@ export const TRANSLATIONS = {
       switchToSignup: "משתמש חדש? לחץ כאן להרשמה מהירה",
       switchToLogin: "חזרה למסך התחברות",
       invalidCredentials: "אימייל או סיסמה שגויים",
+      confirmSent: "נשלח אליך מייל לאימות החשבון. אשר אותו כדי להתחבר.",
       resetSent: "נשלח אליך מייל עם קישור לאיפוס סיסמה! בדוק את תיבת הדואר.",
     },
     noGroup: {
@@ -76,6 +77,14 @@ export const TRANSLATIONS = {
     notifications: {
       title: "🔔 התראות עבורך",
       empty: "אין התראות חדשות. שקט תעשייתי! 🧘‍♂️",
+      pushTitle: "התראות לטלפון",
+      pushEnable: "הפעלה",
+      pushOn: "פועל ✓",
+      pushHint: "רק תזכורות ומשימות שמיועדות לך. כל השאר נשאר כאן בפעמון.",
+      pushNeedsInstall:
+        "באייפון צריך קודם להוסיף את האפליקציה למסך הבית: שיתוף ← הוספה למסך הבית, ואז לפתוח אותה משם.",
+      pushBlocked: "ההתראות חסומות. אפשר לאשר אותן בהגדרות הדפדפן או הטלפון.",
+      pushFailed: "ההפעלה לא הצליחה. כדאי לנסות שוב.",
     },
     groupLabels: {
       family: {
@@ -320,6 +329,8 @@ export const TRANSLATIONS = {
       recommendedBy: "הומלץ ע״י {author}",
     },
     attendance: {
+      fallbackParent: "הורה",
+      fallbackGroup: "הגן",
       title: "☀️ בוקר טוב בגן — נוכחות ואיסוף",
       today: "היום",
       selectedDate: "תאריך נבחר",
@@ -429,6 +440,10 @@ export const TRANSLATIONS = {
       convertLabel: "הפוך תוצאה לאירוע ביומן:",
     },
     collections: {
+      proofUploadFailed:
+        "הדיווח נשמר, אבל התמונה לא הועלתה. אפשר לנסות לצרף אותה שוב.",
+      proofViewFailed:
+        "אי אפשר לפתוח את התמונה. רק מי שהעלה אותה, מנהלי הקבוצה ויוצר הגבייה יכולים לצפות בה.",
       methodBit: "Bit",
       methodPaybox: "PayBox",
       methodBankTransfer: "העברה בנקאית",
@@ -562,6 +577,7 @@ export const TRANSLATIONS = {
       switchToSignup: "New user? Click here to sign up",
       switchToLogin: "Back to login",
       invalidCredentials: "Invalid email or password",
+      confirmSent: "We sent you a confirmation email. Confirm it to log in.",
       resetSent: "Password reset link sent! Check your inbox.",
     },
     noGroup: {
@@ -595,6 +611,16 @@ export const TRANSLATIONS = {
     notifications: {
       title: "🔔 Notifications",
       empty: "No new notifications. All quiet! 🧘‍♂️",
+      pushTitle: "Phone notifications",
+      pushEnable: "Turn on",
+      pushOn: "On ✓",
+      pushHint:
+        "Only reminders and tasks meant for you. Everything else stays here.",
+      pushNeedsInstall:
+        "On iPhone, first add the app to your Home Screen: Share → Add to Home Screen, then open it from there.",
+      pushBlocked:
+        "Notifications are blocked. You can allow them in your browser or phone settings.",
+      pushFailed: "That didn't work. Please try again.",
     },
     groupLabels: {
       family: {
@@ -841,6 +867,8 @@ export const TRANSLATIONS = {
       recommendedBy: "Recommended by {author}",
     },
     attendance: {
+      fallbackParent: "Parent",
+      fallbackGroup: "the kindergarten",
       title: "☀️ Good Morning — Attendance & Pickup",
       today: "Today",
       selectedDate: "Selected date",
@@ -950,6 +978,10 @@ export const TRANSLATIONS = {
       convertLabel: "Turn result into calendar event:",
     },
     collections: {
+      proofUploadFailed:
+        "Your report was saved, but the image could not be uploaded. Try attaching it again.",
+      proofViewFailed:
+        "Couldn't open the image. Only the person who uploaded it, group managers and the collection's creator can view it.",
       methodBit: "Bit",
       methodPaybox: "PayBox",
       methodBankTransfer: "Bank transfer",

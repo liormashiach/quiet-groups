@@ -59,7 +59,7 @@ export default function RecommendationsView({
           (item.title || "").toLowerCase().includes(q) ||
           (item.description || "").toLowerCase().includes(q) ||
           (item.category || "").toLowerCase().includes(q) ||
-          (item.location || "").toLowerCase().includes(q) ||
+          (item.location_or_phone || "").toLowerCase().includes(q) ||
           (item.author || "").toLowerCase().includes(q)
         );
       })
@@ -119,6 +119,10 @@ export default function RecommendationsView({
         filteredItems.map((rec) => {
           const linkUrl = extractLink(rec);
           const ytEmbed = getYouTubeEmbedUrl(linkUrl);
+          // Links get their own button below, so only show plain text here
+          const contactInfo = (rec.location_or_phone || "")
+            .replace(/https?:\/\/\S+/g, "")
+            .trim();
 
           return (
             <div
@@ -132,9 +136,9 @@ export default function RecommendationsView({
                       <Star size={10} /> {rec.category}
                     </span>
                   )}
-                  {rec.location && (
+                  {contactInfo && (
                     <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium flex items-center gap-1">
-                      <MapPin size={10} /> {rec.location}
+                      <MapPin size={10} /> {contactInfo}
                     </span>
                   )}
                   {rec.expires_at && (
@@ -147,7 +151,7 @@ export default function RecommendationsView({
                   )}
                 </div>
 
-                {canManage(rec.author) && (
+                {canManage(rec.author, rec.owner_id) && (
                   <div className="flex items-center gap-1 text-slate-400 shrink-0">
                     <button
                       type="button"

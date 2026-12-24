@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   Calendar,
 } from "lucide-react";
+import { toLocalIso } from "../utils/date";
 
 export default function MaintenanceView({
   assets = [],
@@ -41,7 +42,7 @@ export default function MaintenanceView({
     today.setHours(0, 0, 0, 0);
 
     const diffDays = Math.ceil((nextDate - today) / (1000 * 60 * 60 * 24));
-    const nextIso = nextDate.toISOString().split("T")[0];
+    const nextIso = toLocalIso(nextDate);
 
     if (diffDays < 0) {
       return {

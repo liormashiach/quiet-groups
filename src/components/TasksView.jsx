@@ -14,10 +14,15 @@ import {
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useLanguage } from "../i18n/LanguageContext";
+import { toLocalIso } from "../utils/date";
+import { getMemberLabel } from "../utils/memberLabel";
+import { sendNotifications } from "../utils/notify";
+import { isTaskMine, personName } from "../utils/people";
 
 export default function TasksView({
   activeGroup,
   currentUser,
+  myUserId,
   displayName,
   groupMembersList = [],
   events = [],
@@ -25,11 +30,10 @@ export default function TasksView({
   const { isRTL, t } = useLanguage();
 
   const [tasks, setTasks] = useState([]);
-  const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [title, setTitle] = useState("");
-  const [assignedTo, setAssignedTo] = useState("");
+  const [chosenAssigneeId, setAssigneeId] = useState(null);
   const [dueDate, setDueDate] = useState("");
   const [isImportant, setIsImportant] = useState(false);
   const [remindedTaskIds, setRemindedTaskIds] = useState({});
@@ -42,82 +46,51 @@ export default function TasksView({
     if (activeGroup?.id) {
       fetchGroupData();
     }
-  }, [activeGroup?.id, groupMembersList.length]);
+  }, [activeGroup?.id]);
 
-  function isAssignedToMe(assignee) {
-    if (!assignee) return false;
-    const cleanAssignee = assignee.trim().toLowerCase();
-    const cleanCurrentUser = (currentUser || "").trim().toLowerCase();
-    const cleanDisplayName = (displayName || "").trim().toLowerCase();
-    const currentBase = cleanCurrentUser.split("(")[0].trim();
+  const assignees = groupMembersList
+    .filter((m) => m.profiles?.display_name)
+    .map((m) => ({ id: m.user_id, label: getMemberLabel(m) }));
+  const assigneeId = assignees.some((m) => m.id === chosenAssigneeId)
+    ? chosenAssigneeId
+    : assignees.find((m) => m.id === myUserId)?.id || assignees[0]?.id || "";
 
-    const myMembership = (groupMembersList || []).find(
-      (m) =>
-        m.profiles?.display_name &&
-        displayName &&
-        m.profiles.display_name.trim().toLowerCase() === cleanDisplayName,
-    );
-    const myUnit = (myMembership?.unit_key || "").trim().toLowerCase();
-
+  function isMyTask(task) {
+    const myUnit = groupMembersList.find(
+      (m) => m.user_id === myUserId,
+    )?.unit_key;
     return (
-      (cleanCurrentUser && cleanAssignee === cleanCurrentUser) ||
-      (cleanDisplayName &&
-        cleanDisplayName !== "חבר קבוצה" &&
-        (cleanAssignee === cleanDisplayName ||
-          cleanAssignee.includes(cleanDisplayName))) ||
-      (currentBase &&
-        currentBase !== "חבר קבוצה" &&
-        cleanAssignee === currentBase) ||
-      (myUnit && cleanAssignee === myUnit)
+      isTaskMine(task, myUserId, currentUser, displayName) ||
+      // Old tasks could be assigned to a whole unit
+      Boolean(!task.assigned_user_id && myUnit && task.assigned_to === myUnit)
     );
   }
 
-  function resolveRecipientLabel(assigneeName) {
-    const match = groupMembersList.find(
-      (m) => m.profiles?.display_name === assigneeName,
-    );
-    if (match?.profiles) {
-      return `${match.profiles.display_name}${
-        match.profiles.role_badge ? ` (${match.profiles.role_badge})` : ""
-      }`;
-    }
-    return assigneeName;
+  function assigneeName(task) {
+    return personName(task.assigned_user_id, task.assigned_to, groupMembersList);
   }
 
-  async function sendTaskNotification(assigneeName, message) {
-    const recipient = resolveRecipientLabel(assigneeName);
-    if (!recipient || recipient === currentUser || !activeGroup?.id) return;
-
-    await supabase.from("notifications").insert({
-      group_id: activeGroup.id,
-      recipient_user: recipient,
-      actor_user: currentUser,
+  function notify(recipientIds, message, options) {
+    return sendNotifications({
+      groupId: activeGroup?.id,
+      actorId: myUserId,
+      actorLabel: currentUser,
+      members: groupMembersList,
+      recipientIds,
       message,
+      tab: "tasks",
+      ...options,
     });
   }
 
   async function sendAckToGroupAdmins(task) {
     if (!activeGroup?.id || !currentUser) return;
 
-    const admins = groupMembersList
-      .filter((m) => m.role === "admin" && m.profiles?.display_name)
-      .map((m) =>
-        m.profiles.role_badge
-          ? `${m.profiles.display_name} (${m.profiles.role_badge})`
-          : m.profiles.display_name,
-      );
-
-    const targets = admins.length > 0 ? admins : members;
-    for (const target of targets) {
-      if (target && target !== currentUser && target !== task.assigned_to) {
-        await supabase.from("notifications").insert({
-          group_id: activeGroup.id,
-          recipient_user: target,
-          actor_user: currentUser,
-          message: `✅ ${currentUser} אישר/ה שקיבל/ה את המשימה: "${task.title}"`,
-        });
-      }
-    }
+    await notify(
+      groupMembersList.filter((m) => m.role === "admin").map((m) => m.user_id),
+      `✅ ${currentUser} אישר/ה שקיבל/ה את המשימה: "${task.title}"`,
+      { kind: "info" },
+    );
 
     setAckedTaskIds((prev) => ({ ...prev, [task.id]: true }));
     setTimeout(() => {
@@ -127,17 +100,14 @@ export default function TasksView({
 
   function handleShareUserSummaryToWhatsApp() {
     const isAllUsers = !summaryTarget || summaryTarget === "ALL";
-    const todayIso = new Date().toISOString().split("T")[0];
+    const todayIso = toLocalIso();
 
     const openUserTasks = tasks.filter((taskItem) => {
       const st = (taskItem.status || "").toLowerCase();
       const isDone = st === "done" || st === "completed";
       if (isDone) return false;
       if (isAllUsers) return true;
-      return (
-        taskItem.assigned_to === summaryTarget ||
-        (taskItem.assigned_to || "").includes(summaryTarget)
-      );
+      return taskItem.assigned_user_id === summaryTarget;
     });
 
     const upcomingEvents = (events || []).filter((ev) => {
@@ -146,7 +116,9 @@ export default function TasksView({
       return endIso >= todayIso;
     });
 
-    const headerName = isAllUsers ? t("tasks.allGroup") : summaryTarget;
+    const headerName = isAllUsers
+      ? t("tasks.allGroup")
+      : personName(summaryTarget, "", groupMembersList);
     const lines = [
       t("tasks.summaryHeader", {
         target: headerName,
@@ -166,7 +138,7 @@ export default function TasksView({
           : "";
         const ownerPart =
           isAllUsers && taskItem.assigned_to
-            ? ` — ${taskItem.assigned_to}`
+            ? ` — ${assigneeName(taskItem)}`
             : "";
         lines.push(
           `${idx + 1}. ${taskItem.title}${urgentTag}${duePart}${ownerPart}`,
@@ -200,65 +172,19 @@ export default function TasksView({
   async function fetchGroupData() {
     setLoading(true);
 
-    const { data: membersData } = await supabase
-      .from("group_members")
-      .select(
-        "user_id, unit_key, member_relation, profiles(display_name, role_badge)",
-      )
-      .eq("group_id", activeGroup.id);
-
-    const sourceList =
-      Array.isArray(groupMembersList) && groupMembersList.length > 0
-        ? groupMembersList
-        : membersData || [];
-
-    const names = [];
-    const seen = new Set();
-    sourceList.forEach((m) => {
-      const pName = (m.profiles?.display_name || "").trim();
-      const rel = (m.member_relation || m.profiles?.role_badge || "").trim();
-      const label = pName || rel || "חבר קבוצה";
-      if (!seen.has(label)) {
-        seen.add(label);
-        names.push(label);
-      }
-    });
-
-    if (names.length > 0) {
-      setMembers(names);
-      if (!assignedTo) {
-        const defaultUser = names.find((n) => isAssignedToMe(n)) || names[0];
-        setAssignedTo(defaultUser);
-      }
-    }
-
     const { data: tasksData } = await supabase
       .from("tasks")
       .select("*")
       .eq("group_id", activeGroup.id)
       .order("created_at", { ascending: false });
 
-    if (tasksData) {
-      setTasks(tasksData);
-      setMembers((prev) => {
-        const merged = [...prev];
-        const seenNames = new Set(merged.map((n) => n.trim().toLowerCase()));
-        tasksData.forEach((tItem) => {
-          const a = (tItem.assigned_to || "").trim();
-          if (a && !seenNames.has(a.toLowerCase())) {
-            seenNames.add(a.toLowerCase());
-            merged.push(a);
-          }
-        });
-        return merged;
-      });
-    }
+    if (tasksData) setTasks(tasksData);
     setLoading(false);
   }
 
   async function handleAddTask(e) {
     e.preventDefault();
-    if (!title.trim() || !assignedTo || !activeGroup?.id) return;
+    if (!title.trim() || !assigneeId || !activeGroup?.id) return;
 
     const cleanTitle = title.trim();
     const { error } = await supabase.from("tasks").insert([
@@ -266,7 +192,8 @@ export default function TasksView({
         group_id: activeGroup.id,
         title: cleanTitle,
         description: isImportant ? "URGENT" : null,
-        assigned_to: assignedTo,
+        assigned_to: personName(assigneeId, "", groupMembersList),
+        assigned_user_id: assigneeId,
         due_date: dueDate || null,
         status: "pending",
         reward_amount: 0,
@@ -276,8 +203,8 @@ export default function TasksView({
     if (!error) {
       const prefix = isImportant ? "🚨 משימה חשובה חדשה" : "📋 משימה חדשה";
       const duePart = dueDate ? ` (עד ${dueDate})` : "";
-      await sendTaskNotification(
-        assignedTo,
+      await notify(
+        [assigneeId],
         `${prefix} מ-${currentUser}: "${cleanTitle}"${duePart}`,
       );
 
@@ -297,8 +224,8 @@ export default function TasksView({
       : "🔔 תזכורת שקטה למשימה";
     const duePart = task.due_date ? ` (יעד: ${task.due_date})` : "";
 
-    await sendTaskNotification(
-      task.assigned_to,
+    await notify(
+      [task.assigned_user_id],
       `${prefix}: "${task.title}"${duePart}`,
     );
 
@@ -398,7 +325,7 @@ export default function TasksView({
   const filteredTasks = tasks.filter((task) => {
     const status = (task.status || "").toLowerCase();
     const isCompleted = status === "completed" || status === "done";
-    const isMine = isAssignedToMe(task.assigned_to);
+    const isMine = isMyTask(task);
 
     if (filterMode === "mine") return isMine && !isCompleted;
     if (filterMode === "pending") return !isCompleted;
@@ -448,14 +375,13 @@ export default function TasksView({
                 {t("tasks.assignTo")}
               </label>
               <select
-                value={assignedTo}
-                onChange={(e) => setAssignedTo(e.target.value)}
+                value={assigneeId}
+                onChange={(e) => setAssigneeId(e.target.value)}
                 className="w-full border border-slate-200 rounded-2xl px-3 py-2.5 text-xs font-medium bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                {members.map((memberName) => (
-                  <option key={memberName} value={memberName}>
-                    {memberName}{" "}
-                    {isAssignedToMe(memberName) ? t("tasks.youSuffix") : ""}
+                {assignees.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} {m.id === myUserId ? t("tasks.youSuffix") : ""}
                   </option>
                 ))}
               </select>
@@ -517,9 +443,9 @@ export default function TasksView({
             className="flex-1 min-w-0 bg-white border border-emerald-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none truncate"
           >
             <option value="ALL">{t("tasks.allGroup")}</option>
-            {members.map((m) => (
-              <option key={m} value={m}>
-                {m}
+            {assignees.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
               </option>
             ))}
           </select>
@@ -627,7 +553,7 @@ export default function TasksView({
                       </span>
                     )}
                     <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">
-                      {task.assigned_to}
+                      {assigneeName(task)}
                     </span>
                     {isCompleted && (
                       <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1">
@@ -704,7 +630,7 @@ export default function TasksView({
                           <AlertCircle size={15} />
                         </button>
 
-                        {isAssignedToMe(task.assigned_to) ? (
+                        {isMyTask(task) ? (
                           <button
                             type="button"
                             onClick={() => sendAckToGroupAdmins(task)}

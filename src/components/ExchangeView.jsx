@@ -17,11 +17,13 @@ import {
   LayoutGrid,
 } from "lucide-react";
 import ShoppingTemplatesModal from "./ShoppingTemplatesModal";
+import { isSamePerson } from "../utils/people";
 import { useLanguage } from "../i18n/LanguageContext";
 
 export default function ExchangeView({
   exchangeItems = [],
   currentUser,
+  myUserId,
   canManage,
   canAdd = true,
   showExpired,
@@ -171,14 +173,18 @@ export default function ExchangeView({
     if (statusFilter === "taken" && !taken) return false;
 
     if (myFocusOnly) {
-      const isOwner =
-        item.owner_name &&
-        currentUser &&
-        item.owner_name.trim() === currentUser.trim();
-      const isReservedByMe =
-        item.reserved_by &&
-        currentUser &&
-        item.reserved_by.trim() === currentUser.trim();
+      const isOwner = isSamePerson(
+        item.owner_id,
+        item.owner_name,
+        myUserId,
+        currentUser,
+      );
+      const isReservedByMe = isSamePerson(
+        item.reserved_by_id,
+        item.reserved_by,
+        myUserId,
+        currentUser,
+      );
       if (!isOwner && !isReservedByMe) return false;
     }
 
@@ -330,7 +336,7 @@ export default function ExchangeView({
           <button
             type="button"
             onClick={() => {
-              const activeItems = exchangeItems.filter(
+              const activeItems = visibleItems.filter(
                 (item) => !isItemTaken(item),
               );
 
@@ -555,7 +561,7 @@ ${listText}
                   const taken = isItemTaken(item);
                   const allowEdit =
                     typeof canManage === "function"
-                      ? canManage(item.owner_name)
+                      ? canManage(item.owner_name, item.owner_id)
                       : true;
 
                   return (
