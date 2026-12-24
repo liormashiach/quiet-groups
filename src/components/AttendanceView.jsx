@@ -208,20 +208,25 @@ export default function AttendanceView({
 
     const existing =
       records.find((r) => (r.unit_key || "").trim() === cleanUnit) || {};
-    const nextStatus = updates.status ?? existing.status ?? "pending";
-    const isClearing = updates.clear === true || nextStatus === "pending";
+    const isExplicitClear = updates.clear === true;
+    const requestedStatus = updates.status ?? existing.status ?? "pending";
+    const isStatusResetToPending =
+      updates.status === "pending" &&
+      updates.pickup_by === undefined &&
+      updates.note === undefined;
+    const isClearing = isExplicitClear || isStatusResetToPending;
 
     const payload = {
       group_id: activeGroup.id,
       attendance_date: selectedDate,
       unit_key: cleanUnit,
-      status: isClearing ? "pending" : nextStatus,
-      pickup_by: isClearing
+      status: isClearing ? "pending" : requestedStatus,
+      pickup_by: isExplicitClear
         ? null
         : updates.pickup_by !== undefined
           ? updates.pickup_by
           : existing.pickup_by || null,
-      note: isClearing
+      note: isExplicitClear
         ? null
         : updates.note !== undefined
           ? updates.note

@@ -2287,32 +2287,44 @@ function AppContent() {
         }
       } else if (activeTab === "contacts") {
         const payload = {
-          name: formTitle,
-          role: formCategory || "איש קשר",
-          phone: formExtra,
-          note: formDesc,
+          name: formTitle.trim(),
+          role: formCategory.trim() || "איש קשר",
+          phone: formExtra.trim(),
+          note: formDesc.trim(),
         };
         if (editingItem) {
-          setContacts((prev) =>
-            prev.map((c) =>
-              c.id === editingItem.id ? { ...c, ...payload } : c,
-            ),
-          );
-          await supabase
+          const { data, error } = await supabase
             .from("contacts")
             .update(payload)
-            .eq("id", editingItem.id);
+            .eq("id", editingItem.id)
+            .select()
+            .single();
+
+          if (error) {
+            alert("שגיאה בעדכון איש קשר: " + error.message);
+            return;
+          }
+          if (data) {
+            setContacts((prev) => mergeById(prev, data, false));
+          }
         } else {
-          const { data } = await supabase
+          const { data, error } = await supabase
             .from("contacts")
             .insert({
               ...payload,
               group_id: activeGroup.id,
-              creator: currentUser,
             })
             .select()
             .single();
-          if (data) setContacts((prev) => mergeById(prev, data, false));
+
+          if (error) {
+            alert("שגיאה בשמירת איש קשר: " + error.message);
+            return;
+          }
+          if (data) {
+            setContacts((prev) => mergeById(prev, data, false));
+            savedItemData = data;
+          }
         }
       }
 
