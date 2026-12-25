@@ -20,6 +20,10 @@ import { getMemberLabel } from "../utils/memberLabel";
 import { sendNotifications } from "../utils/notify";
 import { isTaskMine, personName } from "../utils/people";
 
+function withDueDate(text, dueDate, { t, formatDate }) {
+  return dueDate ? `${text} ${t("due", { date: formatDate(dueDate) })}` : text;
+}
+
 export default function TasksView({
   activeGroup,
   currentUser,
@@ -94,7 +98,7 @@ export default function TasksView({
 
     await notify(
       groupMembersList.filter((m) => m.role === "admin").map((m) => m.user_id),
-      `✅ ${currentUser} אישר/ה שקיבל/ה את המשימה: "${task.title}"`,
+      ({ t }) => t("taskAccepted", { name: currentUser, title: task.title }),
       { kind: "info" },
     );
 
@@ -209,11 +213,15 @@ export default function TasksView({
     ]);
 
     if (!error) {
-      const prefix = isImportant ? "🚨 משימה חשובה חדשה" : "📋 משימה חדשה";
-      const duePart = dueDate ? ` (עד ${dueDate})` : "";
-      await notify(
-        [assigneeId],
-        `${prefix} מ-${currentUser}: "${cleanTitle}"${duePart}`,
+      await notify([assigneeId], ({ t, formatDate }) =>
+        withDueDate(
+          t(isImportant ? "newTaskImportant" : "newTask", {
+            name: currentUser,
+            title: cleanTitle,
+          }),
+          dueDate,
+          { t, formatDate },
+        ),
       );
 
       setTitle("");
@@ -227,14 +235,14 @@ export default function TasksView({
 
   async function handleSendManualReminder(task) {
     const isTaskUrgent = task.description === "URGENT";
-    const prefix = isTaskUrgent
-      ? "🚨 תזכורת למשימה חשובה"
-      : "🔔 תזכורת שקטה למשימה";
-    const duePart = task.due_date ? ` (יעד: ${task.due_date})` : "";
-
-    await notify(
-      [task.assigned_user_id],
-      `${prefix}: "${task.title}"${duePart}`,
+    await notify([task.assigned_user_id], ({ t, formatDate }) =>
+      withDueDate(
+        t(isTaskUrgent ? "taskReminderImportant" : "taskReminder", {
+          title: task.title,
+        }),
+        task.due_date,
+        { t, formatDate },
+      ),
     );
 
     setRemindedTaskIds((prev) => ({ ...prev, [task.id]: true }));
@@ -368,7 +376,7 @@ export default function TasksView({
             </label>
             <input
               type="text"
-              dir="auto"
+              dir={title ? "auto" : undefined}
               placeholder={t("tasks.placeholderTitle")}
               value={title}
               onChange={(e) => setTitle(e.target.value)}

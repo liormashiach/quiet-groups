@@ -177,11 +177,14 @@ export default function RecommendationsView({
               </div>
 
               <div>
-                <h3 className="font-bold text-slate-800 text-base">
+                <h3 dir="auto" className="font-bold text-slate-800 text-base">
                   {rec.title}
                 </h3>
                 {rec.description && (
-                  <p className="text-sm text-slate-600 mt-0.5 whitespace-pre-line leading-relaxed">
+                  <p
+                    dir="auto"
+                    className="text-sm text-slate-600 mt-0.5 whitespace-pre-line leading-relaxed"
+                  >
                     {rec.description}
                   </p>
                 )}

@@ -46,4 +46,9 @@ and opened from there. Push needs HTTPS, or `localhost` while developing.
 ## What gets pushed
 
 Pushed: new tasks, task reminders, event reminders, payment reminders.
+Automatic reminders are also pushed: at 18:00 the evening before an event, a
+payment date or a task's due date, and on Friday at 12:00 for Saturday and
+Sunday. `20261225140000_reminders_schedule.sql` turns them on. To turn them off,
+run `select cron.unschedule('qg-reminders');` in the SQL Editor.
+
 Only under the bell: "marked as paid", "volunteered to bring", "got the task".

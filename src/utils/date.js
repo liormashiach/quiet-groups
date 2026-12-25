@@ -13,6 +13,18 @@ export function addDaysIso(isoDate, days) {
   return toLocalIso(d);
 }
 
+export function formatShortDate(dateStr, timeStr, locale) {
+  if (!dateStr) return "";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  const formatted = d.toLocaleDateString(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  return timeStr ? `${formatted}, ${timeStr}` : formatted;
+}
+
 // events.date_str is in the language of whoever created the event, so the text
 // is rebuilt from the real dates whenever they exist
 export function formatEventDate(ev, formatDate) {

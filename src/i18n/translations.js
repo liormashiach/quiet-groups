@@ -1,8 +1,10 @@
+import { ar } from "./ar.js";
+import { ru } from "./ru.js";
+
 export const TRANSLATIONS = {
   he: {
     appName: "קבוצות שקטות 🔕",
-    langToggleShort: "EN",
-    langToggleTitle: "Switch to English",
+    language: "שפה",
     common: {
       copy: "העתק",
       user: "משתמש",
@@ -364,6 +366,24 @@ export const TRANSLATIONS = {
       step3: "פותחים את האפליקציה מהסמל החדש ומפעילים שם תזכורות",
       gotIt: "הבנתי",
       done: "מעולה! תזכורות שמיועדות לך יגיעו לטלפון. אפשר לכבות בפעמון למעלה.",
+    },
+    // Notifications are written in the language of the person who gets them
+    notify: {
+      unitChosen: "👥 {name} שויך/ה אל: {units}",
+      unitRequested: '👥 {name} מבקש/ת להוסיף לרשימה: "{unit}"',
+      unitApproved: '👥 הבקשה אושרה: שויכת אל "{unit}"',
+      paymentMarked:
+        '💳 {name} סימן/ה תשלום ({amount} ₪) עבור {unit} ב"{title}"',
+      paymentReminder:
+        '💳 תזכורת שקטה: טרם סומן תשלום ({amount} ₪) עבור {unit} ב"{title}"',
+      itemTaken: '{name} התנדב/ה להביא "{item}" ל{title}',
+      eventReminder: '🔔 תזכורת לקראת האירוע "{title}" שמתקיים ב-{date}',
+      taskAccepted: '✅ {name} אישר/ה שקיבל/ה את המשימה: "{title}"',
+      newTask: '📋 משימה חדשה מ-{name}: "{title}"',
+      newTaskImportant: '🚨 משימה חשובה חדשה מ-{name}: "{title}"',
+      taskReminder: '🔔 תזכורת שקטה למשימה: "{title}"',
+      taskReminderImportant: '🚨 תזכורת למשימה חשובה: "{title}"',
+      due: "(עד {date})",
     },
     notifications: {
       title: "🔔 התראות עבורך",
@@ -816,8 +836,7 @@ export const TRANSLATIONS = {
 
   en: {
     appName: "QuietGroups 🔕",
-    langToggleShort: "עב",
-    langToggleTitle: "החלף לעברית",
+    language: "Language",
     common: {
       copy: "Copy",
       user: "User",
@@ -1193,6 +1212,24 @@ export const TRANSLATIONS = {
       step3: "Open the app from the new icon and turn on reminders there",
       gotIt: "Got it",
       done: "Great! Reminders meant for you will reach your phone. You can turn them off under the bell.",
+    },
+    // Notifications are written in the language of the person who gets them
+    notify: {
+      unitChosen: "👥 {name} is now linked to: {units}",
+      unitRequested: '👥 {name} asks to add to the list: "{unit}"',
+      unitApproved: '👥 Request approved: you are now linked to "{unit}"',
+      paymentMarked:
+        '💳 {name} marked a payment (₪{amount}) for {unit} in "{title}"',
+      paymentReminder:
+        '💳 Quiet reminder: no payment (₪{amount}) marked yet for {unit} in "{title}"',
+      itemTaken: '{name} will bring "{item}" to {title}',
+      eventReminder: '🔔 Reminder: "{title}" is on {date}',
+      taskAccepted: '✅ {name} confirmed getting the task: "{title}"',
+      newTask: '📋 New task from {name}: "{title}"',
+      newTaskImportant: '🚨 New important task from {name}: "{title}"',
+      taskReminder: '🔔 Quiet task reminder: "{title}"',
+      taskReminderImportant: '🚨 Important task reminder: "{title}"',
+      due: "(due {date})",
     },
     notifications: {
       title: "🔔 Notifications",
@@ -1647,4 +1684,6 @@ export const TRANSLATIONS = {
       deleteTitle: "Delete contact",
     },
   },
+  ru,
+  ar,
 };

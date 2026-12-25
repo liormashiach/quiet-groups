@@ -33,7 +33,6 @@ import {
   ShoppingCart,
   Utensils,
   Wrench,
-  Languages,
 } from "lucide-react";
 
 import TasksView from "./components/TasksView";
@@ -47,7 +46,7 @@ import ContactsView from "./components/ContactsView";
 import MaintenanceView from "./components/MaintenanceView";
 import { shareToWhatsApp } from "./utils/whatsappShare";
 import { buildIcsContent, getGoogleCalendarUrl } from "./utils/calendar";
-import { formatEventDate, toLocalIso } from "./utils/date";
+import { formatEventDate, formatShortDate, toLocalIso } from "./utils/date";
 import {
   LOCATION_TBD,
   SUPPLIES_CATEGORY,
@@ -61,6 +60,8 @@ import { isSamePerson, isTaskMine, upsertRow } from "./utils/people";
 import { getPollOptionText, mergePollOptions } from "./utils/polls";
 import { disablePush } from "./utils/push";
 import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
+import LanguageMenu from "./components/LanguageMenu";
+import { isSupportedLang } from "./i18n/translate";
 import { TRANSLATIONS } from "./i18n/translations";
 import AttendanceView from "./components/AttendanceView";
 import WeeklySummaryModal from "./components/WeeklySummaryModal";
@@ -254,7 +255,9 @@ const GROUP_TYPE_EMOJI = {
  */
 
 function AppContent() {
-  const { lang, toggleLang, isRTL, locale, t } = useLanguage();
+  const { lang, setLang, isRTL, locale, t } = useLanguage();
+  // True from a choice in the language menu until the choice is saved
+  const langPickedRef = useRef(false);
 
   // --- Auth & Profile State ---
   const [session, setSession] = useState(null);
@@ -980,6 +983,34 @@ function AppContent() {
     setAuthLoading(false);
   }
 
+  // The language is saved in the profile, so that notifications from others
+  // arrive in it. A choice just made here wins; otherwise the profile decides,
+  // which also carries the language over to a new phone.
+  useEffect(() => {
+    if (!profile?.id) return;
+    if (profile.language === lang) {
+      langPickedRef.current = false;
+      return;
+    }
+    if (!langPickedRef.current && isSupportedLang(profile.language)) {
+      setLang(profile.language);
+      return;
+    }
+    supabase
+      .from("profiles")
+      .update({ language: lang })
+      .eq("id", profile.id)
+      .then(({ error }) => {
+        if (error) console.warn("language:", error.message);
+        else setProfile((prev) => prev && { ...prev, language: lang });
+      });
+  }, [profile?.id, profile?.language, lang]);
+
+  function pickLang(nextLang) {
+    langPickedRef.current = true;
+    setLang(nextLang);
+  }
+
   async function handleAuthSubmit(e) {
     e.preventDefault();
     setAuthError("");
@@ -1218,7 +1249,11 @@ function AppContent() {
     if (isSelf && chosen.length > 0) {
       await notifyMembers(
         groupManagerIds(),
-        `👥 ${profile?.display_name} שויך/ה אל: ${chosen.map((u) => u.unitName).join(", ")}`,
+        ({ t }) =>
+          t("unitChosen", {
+            name: profile?.display_name,
+            units: chosen.map((u) => u.unitName).join(", "),
+          }),
         { kind: "info" },
       );
     }
@@ -1227,9 +1262,8 @@ function AppContent() {
   async function handleUnitRequested(name) {
     setUnitPickerMember(null);
     await unitData.reload();
-    await notifyMembers(
-      groupManagerIds(),
-      `👥 ${profile?.display_name} מבקש/ת להוסיף לרשימה: "${name}"`,
+    await notifyMembers(groupManagerIds(), ({ t }) =>
+      t("unitRequested", { name: profile?.display_name, unit: name }),
     );
   }
 
@@ -1737,7 +1771,13 @@ function AppContent() {
     if (!existingEntry) {
       await notifyMembers(
         [col.owner_id],
-        `💳 ${currentUser} סימן/ה תשלום (${col.amount} ₪) עבור ${unitName} ב"${col.title}"`,
+        ({ t }) =>
+          t("paymentMarked", {
+            name: currentUser,
+            amount: col.amount,
+            unit: unitName,
+            title: col.title,
+          }),
         { kind: "info", tab: "collections" },
       );
     }
@@ -1753,7 +1793,12 @@ function AppContent() {
     for (const unit of unpaidUnits) {
       sentCount += await notifyMembers(
         unit.members.map((m) => m.userId),
-        `💳 תזכורת שקטה: טרם סומן תשלום (${col.amount} ₪) עבור ${unit.unitName} ב"${col.title}"`,
+        ({ t }) =>
+          t("paymentReminder", {
+            amount: col.amount,
+            unit: unit.unitName,
+            title: col.title,
+          }),
         { tab: "collections" },
       );
     }
@@ -1761,14 +1806,7 @@ function AppContent() {
   }
 
   function formatHebrewDate(dateStr, timeStr) {
-    if (!dateStr) return "";
-    const d = new Date(dateStr + "T00:00:00");
-    const formatted = d.toLocaleDateString(locale, {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-    });
-    return timeStr ? `${formatted}, ${timeStr}` : formatted;
+    return formatShortDate(dateStr, timeStr, locale);
   }
 
   function downloadIcsFile(ev) {
@@ -2673,7 +2711,12 @@ function AppContent() {
     if (takenItemName) {
       await notifyMembers(
         [event.owner_id],
-        `${currentUser} התנדב/ה להביא "${takenItemName}" ל${event.title}`,
+        ({ t }) =>
+          t("itemTaken", {
+            name: currentUser,
+            item: takenItemName,
+            title: event.title,
+          }),
         { kind: "info", tab: "events" },
       );
     }
@@ -2690,7 +2733,11 @@ function AppContent() {
 
     const sentCount = await notifyMembers(
       goingIds,
-      `🔔 תזכורת לקראת האירוע "${ev.title}" שמתקיים ב-${formatEventDate(ev, formatHebrewDate)}`,
+      ({ t, formatDate }) =>
+        t("eventReminder", {
+          title: ev.title,
+          date: formatEventDate(ev, formatDate),
+        }),
       { tab: "events" },
     );
     alert(t("messages.eventReminderSent", { count: sentCount }));
@@ -2712,15 +2759,11 @@ function AppContent() {
       >
         <div className="w-full max-w-sm bg-white p-6 rounded-3xl shadow-xl border border-slate-200 space-y-4">
           <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={toggleLang}
-              title={t("langToggleTitle")}
-              className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 transition"
-            >
-              <Languages size={13} />
-              {t("langToggleShort")}
-            </button>
+            <LanguageMenu
+              onPick={pickLang}
+              iconSize={13}
+              className="text-xs px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700"
+            />
           </div>
 
           <div className="text-center space-y-1">
@@ -2926,15 +2969,11 @@ function AppContent() {
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={toggleLang}
-                  title={t("langToggleTitle")}
-                  className="text-[11px] bg-white/15 hover:bg-white/25 px-2 py-1 rounded-lg font-bold transition flex items-center gap-1"
-                >
-                  <Languages size={12} />
-                  {t("langToggleShort")}
-                </button>
+                <LanguageMenu
+                  onPick={pickLang}
+                  iconSize={12}
+                  className="text-[11px] bg-white/15 hover:bg-white/25 px-2 py-1"
+                />
 
                 <div className="relative">
                   <button
@@ -2980,7 +3019,10 @@ function AppContent() {
                               key={n.id}
                               className="text-xs p-2 rounded-xl bg-indigo-50/60 border border-indigo-100"
                             >
-                              <p className="font-medium text-slate-800">
+                              <p
+                                dir="auto"
+                                className="font-medium text-slate-800 whitespace-pre-line"
+                              >
                                 {n.message}
                               </p>
                               <span className="text-[10px] text-slate-400">
@@ -3034,7 +3076,7 @@ function AppContent() {
 
             {activeGroup && (
               <div className="mt-2.5 pt-2 border-t border-indigo-500/40 space-y-2 text-xs">
-                <div className="flex justify-between items-center gap-2">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <button
                       onClick={copyInviteCode}
@@ -3587,7 +3629,7 @@ function AppContent() {
             onRequestResolved={(request, unitName) =>
               notifyMembers(
                 [request.user_id],
-                `👥 הבקשה אושרה: שויכת אל "${unitName}"`,
+                ({ t }) => t("unitApproved", { unit: unitName }),
                 { kind: "info" },
               )
             }

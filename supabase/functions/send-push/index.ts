@@ -1,10 +1,13 @@
-// Sends the caller's newly created notifications to the recipients' phones.
+// Sends notifications to the recipients' phones. Rows are marked as pushed
+// first, so nothing can be sent twice. There are two callers:
 //
-// The app inserts rows into "notifications" and then calls this function with
-// no arguments. It only handles rows created by the signed-in caller, and
-// marks them as pushed first, so nothing can be sent twice.
+// - The app inserts rows into "notifications" and then calls this function with
+//   no arguments. Only rows created by the signed-in caller are handled.
+// - The database timer calls it with a secret key and dates. It first writes
+//   that day's automatic reminders (reminders.ts) and then sends them.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { createReminders } from "./reminders.ts";
 
 const RECENT_MINUTES = 10;
 
@@ -54,22 +57,47 @@ Deno.serve(async (req) => {
     { auth: { persistSession: false } },
   );
 
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
-  const { data: auth } = await db.auth.getUser(token);
-  if (!auth?.user) return reply({ error: "Not signed in" }, 401);
-
-  const { data: rows, error } = await db
+  const toPush = db
     .from("notifications")
     .update({ pushed_at: new Date().toISOString() })
-    .eq("actor_user_id", auth.user.id)
     .eq("kind", "action")
     .is("pushed_at", null)
-    .not("recipient_user_id", "is", null)
-    .gte(
-      "created_at",
-      new Date(Date.now() - RECENT_MINUTES * 60_000).toISOString(),
-    )
-    .select("group_id, recipient_user_id, message, tab");
+    .not("recipient_user_id", "is", null);
+
+  const remindersKey = req.headers.get("x-reminders-key");
+  if (remindersKey) {
+    const { data: valid } = await db.rpc("qg_check_reminders_key", {
+      p_key: remindersKey,
+    });
+    if (valid !== true) return reply({ error: "Wrong key" }, 401);
+
+    const dates = await req.json();
+    try {
+      await createReminders(db, dates);
+    } catch (err) {
+      console.error("reminders failed", err);
+      return reply({ error: "Could not create the reminders" }, 500);
+    }
+    toPush.eq("reminder_on", dates.today);
+  } else {
+    const token = (req.headers.get("Authorization") ?? "").replace(
+      /^Bearer /,
+      "",
+    );
+    const { data: auth } = await db.auth.getUser(token);
+    if (!auth?.user) return reply({ error: "Not signed in" }, 401);
+
+    toPush
+      .eq("actor_user_id", auth.user.id)
+      .gte(
+        "created_at",
+        new Date(Date.now() - RECENT_MINUTES * 60_000).toISOString(),
+      );
+  }
+
+  const { data: rows, error } = await toPush.select(
+    "group_id, recipient_user_id, message, tab",
+  );
   if (error) return reply({ error: error.message }, 500);
   if (!rows.length) return reply({ sent: 0 });
 
@@ -123,7 +151,8 @@ Deno.serve(async (req) => {
         await res.body?.cancel();
         if (res.ok) sent++;
         // The browser dropped this subscription
-        else if (res.status === 404 || res.status === 410) expired.add(device.id);
+        else if (res.status === 404 || res.status === 410)
+          expired.add(device.id);
         else console.error("push failed", res.status);
       });
   });
@@ -133,7 +162,10 @@ Deno.serve(async (req) => {
   });
 
   if (expired.size) {
-    await db.from("push_subscriptions").delete().in("id", [...expired]);
+    await db
+      .from("push_subscriptions")
+      .delete()
+      .in("id", [...expired]);
   }
   return reply({ sent });
 });

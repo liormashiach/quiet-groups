@@ -14,11 +14,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useLanguage } from "../i18n/LanguageContext";
-
-const PICKUP_PRESETS_BY_LANG = {
-  he: ["אמא", "אבא", "סבתא", "סבא", "דודה/דוד"],
-  en: ["Mom", "Dad", "Grandma", "Grandpa", "Aunt/Uncle"],
-};
+import { TRANSLATIONS } from "../i18n/translations";
 
 function getLocalTodayIso() {
   const d = new Date();
@@ -34,7 +30,9 @@ function isStaffMember(member) {
   const badge = (member?.profiles?.role_badge || "").toLowerCase();
   return (
     role === "admin" ||
-    /גננת|סייעת|צוות|מנהל|staff|teacher|admin/i.test(`${rel} ${badge}`)
+    /גננת|סייעת|צוות|מנהל|staff|teacher|admin|воспитател|персонал|админ|معلمة|مربية|طاقم|مدير/i.test(
+      `${rel} ${badge}`,
+    )
   );
 }
 
@@ -49,7 +47,8 @@ export default function AttendanceView({
 }) {
   const { t, isRTL, lang } = useLanguage();
   const pickupPresets =
-    PICKUP_PRESETS_BY_LANG[lang] || PICKUP_PRESETS_BY_LANG.he;
+    TRANSLATIONS[lang]?.attendance?.pickupPresets ||
+    TRANSLATIONS.he.attendance.pickupPresets;
 
   const [selectedDate, setSelectedDate] = useState(getLocalTodayIso);
   const [records, setRecords] = useState([]);
@@ -100,7 +99,7 @@ export default function AttendanceView({
     }
 
     return Array.from(unitsMap.values()).sort((a, b) =>
-      a.unitName.localeCompare(b.unitName, lang === "en" ? "en" : "he"),
+      a.unitName.localeCompare(b.unitName, lang),
     );
   }, [
     units,
@@ -147,10 +146,9 @@ export default function AttendanceView({
             (r) => (r.unit_key || "").trim() === myUnitName.trim(),
           );
           setParentNote(myRec?.note || "");
-          const allKnownPresets = [
-            ...PICKUP_PRESETS_BY_LANG.he,
-            ...PICKUP_PRESETS_BY_LANG.en,
-          ];
+          const allKnownPresets = Object.values(TRANSLATIONS).flatMap(
+            (texts) => texts.attendance.pickupPresets,
+          );
           if (myRec?.pickup_by && !allKnownPresets.includes(myRec.pickup_by)) {
             setCustomPickup(myRec.pickup_by);
           } else {

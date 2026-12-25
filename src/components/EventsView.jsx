@@ -340,7 +340,10 @@ export default function EventsView({
                       </span>
                     )}
                   </div>
-                  <h3 className="font-bold text-lg text-slate-800 mt-0.5">
+                  <h3
+                    dir="auto"
+                    className="font-bold text-lg text-slate-800 mt-0.5"
+                  >
                     {ev.title}
                   </h3>
                   <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 flex-wrap">
@@ -397,7 +400,9 @@ export default function EventsView({
               </div>
 
               {ev.description && (
-                <p className="text-sm text-slate-600">{ev.description}</p>
+                <p dir="auto" className="text-sm text-slate-600">
+                  {ev.description}
+                </p>
               )}
 
               <div className="flex items-center gap-1.5 flex-wrap">
