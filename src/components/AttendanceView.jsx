@@ -42,6 +42,8 @@ export default function AttendanceView({
   activeGroup,
   currentUser,
   userUnitKey = "",
+  units = null,
+  myUserId,
   groupMembersList = [],
   isStaffOrAdmin = false,
 }) {
@@ -65,7 +67,11 @@ export default function AttendanceView({
     isToday &&
     (now.getHours() > 9 || (now.getHours() === 9 && now.getMinutes() >= 30));
 
+  const [chosenMyUnit, setChosenMyUnit] = useState("");
+
   const allUnits = useMemo(() => {
+    if (units) return units;
+
     const unitsMap = new Map();
     groupMembersList.forEach((m) => {
       if (isStaffMember(m)) return;
@@ -96,11 +102,29 @@ export default function AttendanceView({
     return Array.from(unitsMap.values()).sort((a, b) =>
       a.unitName.localeCompare(b.unitName, lang === "en" ? "en" : "he"),
     );
-  }, [groupMembersList, userUnitKey, currentUser, isStaffOrAdmin, lang, t]);
+  }, [
+    units,
+    groupMembersList,
+    userUnitKey,
+    currentUser,
+    isStaffOrAdmin,
+    lang,
+    t,
+  ]);
+
+  const myUnitNames = units
+    ? units
+        .filter((u) => u.members.some((m) => m.userId === myUserId))
+        .map((u) => u.unitName)
+    : [];
 
   const myUnitName = isStaffOrAdmin
     ? ""
-    : userUnitKey?.trim() || allUnits[0]?.unitName || "";
+    : units
+      ? myUnitNames.includes(chosenMyUnit)
+        ? chosenMyUnit
+        : myUnitNames[0] || ""
+      : userUnitKey?.trim() || allUnits[0]?.unitName || "";
 
   const fetchAttendance = useCallback(
     async ({ silent = false } = {}) => {
@@ -378,6 +402,26 @@ export default function AttendanceView({
       </div>
 
       {/* כרטיס דיווח מהיר להורה בלבד */}
+      {!isStaffOrAdmin && myUnitNames.length > 1 && (
+        <div className="flex gap-2 flex-wrap">
+          {myUnitNames.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={name === myUnitName}
+              onClick={() => setChosenMyUnit(name)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                name === myUnitName
+                  ? "bg-indigo-600 text-white border-indigo-600"
+                  : "bg-white text-slate-700 border-slate-200"
+              }`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!isStaffOrAdmin && myUnitName && (
         <div className="bg-white p-4 rounded-2xl border border-indigo-100 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">

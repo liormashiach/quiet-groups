@@ -36,6 +36,7 @@ export default function CollectionsView({
   currentUser,
   myUserId,
   userUnitKey = "",
+  units = null,
   userRoleBadge = "",
   groupMembersList = [],
   canManage,
@@ -82,6 +83,9 @@ export default function CollectionsView({
         : t("collections.unitDefault");
 
   function getGroupUnits() {
+    // The managed list also counts children whose parents haven't joined yet
+    if (units) return units;
+
     const unitsMap = new Map();
 
     const billableMembers = groupMembersList.filter((m) => m.role !== "admin");
@@ -122,7 +126,7 @@ export default function CollectionsView({
   const allUnits = getGroupUnits();
 
   const myDefaultUnit =
-    userUnitKey.trim() ||
+    (!units && userUnitKey.trim()) ||
     allUnits.find((u) => u.members.some((m) => m.userId === myUserId))
       ?.unitName ||
     allUnits[0]?.unitName ||
@@ -132,7 +136,7 @@ export default function CollectionsView({
     return (paidList || []).find((entry) => {
       if (entry === unitName) return true;
       if (entry.startsWith(`${unitName}|`)) return true;
-      if (entry.includes(`(${unitName})`)) return true;
+      if (!entry.includes("|") && entry.includes(`(${unitName})`)) return true;
       return false;
     });
   }

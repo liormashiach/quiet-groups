@@ -22,6 +22,7 @@ import {
   UserPlus,
   BarChart2,
   Phone,
+  Link2,
   UserCog,
   MailCheck,
   X,
@@ -59,6 +60,10 @@ import WeeklySummaryModal from "./components/WeeklySummaryModal";
 import GroupSwitcher from "./components/GroupSwitcher";
 import PushPrompt from "./components/PushPrompt";
 import PushToggle from "./components/PushToggle";
+import UnitPickerModal from "./components/UnitPickerModal";
+import UnitsManagerModal from "./components/UnitsManagerModal";
+import UnitsNotice from "./components/UnitsNotice";
+import { useGroupUnits } from "./hooks/useGroupUnits";
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -269,6 +274,8 @@ function AppContent() {
   const [editProfileName, setEditProfileName] = useState("");
   const [editProfileBadge, setEditProfileBadge] = useState("");
   const [editUnitKey, setEditUnitKey] = useState("");
+  const [showUnitsManager, setShowUnitsManager] = useState(false);
+  const [unitPickerMember, setUnitPickerMember] = useState(null);
   const [editMemberRelation, setEditMemberRelation] = useState("");
 
   // --- App & Membership State ---
@@ -394,6 +401,10 @@ function AppContent() {
       })
     : "";
   const isGroupAdmin = activeGroup?.myRole === "admin";
+  const unitData = useGroupUnits(activeGroup, groupMembersList, myUserId);
+  // null: this group has no managed list, so the views group by unit_key
+  const managedUnits =
+    unitData.enabled && unitData.units.length > 0 ? unitData.units : null;
   // Only the role a manager grants counts; the relation text is self-written
   const isStaffOrAdmin = isGroupAdmin;
 
@@ -1055,8 +1066,9 @@ function AppContent() {
       await supabase
         .from("group_members")
         .update({
-          unit_key: editUnitKey.trim(),
           member_relation: editMemberRelation.trim(),
+          // With a managed list, the unit is chosen and not typed
+          ...(unitData.enabled ? {} : { unit_key: editUnitKey.trim() }),
         })
         .eq("group_id", activeGroup.id)
         .eq("user_id", session.user.id);
@@ -1176,6 +1188,42 @@ function AppContent() {
       }
     }
     setLoadingMembers(false);
+  }
+
+  function openMyUnitPicker() {
+    if (currentMembership) setUnitPickerMember(currentMembership);
+  }
+
+  async function refreshUnits() {
+    await Promise.all([unitData.reload(), loadGroupMembers(activeGroup.id)]);
+  }
+
+  function groupManagerIds() {
+    return groupMembersList
+      .filter((m) => m.role === "admin")
+      .map((m) => m.user_id);
+  }
+
+  async function handleUnitsPicked(chosen) {
+    const isSelf = unitPickerMember.user_id === myUserId;
+    setUnitPickerMember(null);
+    await refreshUnits();
+    if (isSelf && chosen.length > 0) {
+      await notifyMembers(
+        groupManagerIds(),
+        `👥 ${profile?.display_name} שויך/ה אל: ${chosen.map((u) => u.unitName).join(", ")}`,
+        { kind: "info" },
+      );
+    }
+  }
+
+  async function handleUnitRequested(name) {
+    setUnitPickerMember(null);
+    await unitData.reload();
+    await notifyMembers(
+      groupManagerIds(),
+      `👥 ${profile?.display_name} מבקש/ת להוסיף לרשימה: "${name}"`,
+    );
   }
 
   async function openGroupMembersModal() {
@@ -1656,7 +1704,8 @@ function AppContent() {
       (entry) =>
         entry === unitName ||
         entry.startsWith(`${unitName}|`) ||
-        entry.includes(`(${unitName})`),
+        // Old entries without a payer; otherwise the payer's own label matches
+        (!entry.includes("|") && entry.includes(`(${unitName})`)),
     );
 
     const updatedList = existingEntry
@@ -3165,6 +3214,17 @@ function AppContent() {
             </div>
           ) : (
             <main className="p-4 space-y-3 pb-24">
+              {unitData.enabled && (
+                <UnitsNotice
+                  key={activeGroup.id}
+                  group={activeGroup}
+                  unitData={unitData}
+                  isAdmin={isGroupAdmin}
+                  myUserId={myUserId}
+                  onManage={() => setShowUnitsManager(true)}
+                  onPick={openMyUnitPicker}
+                />
+              )}
               <PushPrompt />
               {!activeGroupEnabledTabs.includes(activeTab) ? (
                 <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
@@ -3360,6 +3420,7 @@ function AppContent() {
                       currentUser={currentUser}
                       myUserId={myUserId}
                       userUnitKey={userUnitKey}
+                      units={managedUnits}
                       userRoleBadge={profile?.role_badge || ""}
                       groupMembersList={groupMembersList}
                       canManage={canManage}
@@ -3429,6 +3490,8 @@ function AppContent() {
                         activeGroup={activeGroup}
                         currentUser={currentUser}
                         userUnitKey={userUnitKey}
+                        units={managedUnits}
+                        myUserId={myUserId}
                         groupMembersList={groupMembersList}
                         isStaffOrAdmin={isStaffOrAdmin}
                       />
@@ -3478,6 +3541,42 @@ function AppContent() {
           </div>
         )}
 
+        {unitPickerMember && activeGroup && (
+          <UnitPickerModal
+            key={unitPickerMember.user_id}
+            group={activeGroup}
+            member={unitPickerMember}
+            units={unitData.units}
+            isSelf={unitPickerMember.user_id === myUserId}
+            pendingName={
+              unitData.requests.find(
+                (r) => r.user_id === unitPickerMember.user_id,
+              )?.name
+            }
+            onClose={() => setUnitPickerMember(null)}
+            onSaved={handleUnitsPicked}
+            onRequested={handleUnitRequested}
+          />
+        )}
+
+        {showUnitsManager && activeGroup && isGroupAdmin && (
+          <UnitsManagerModal
+            group={activeGroup}
+            units={unitData.units}
+            requests={unitData.requests}
+            members={groupMembersList}
+            onChanged={refreshUnits}
+            onRequestResolved={(request, unitName) =>
+              notifyMembers(
+                [request.user_id],
+                `👥 הבקשה אושרה: שויכת אל "${unitName}"`,
+                { kind: "info" },
+              )
+            }
+            onClose={() => setShowUnitsManager(false)}
+          />
+        )}
+
         {/* Group Members List Modal */}
         {showMembersModal && activeGroup && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -3498,6 +3597,21 @@ function AppContent() {
                 🔒 פרטיות נשמרת: מספרי הטלפון וכתובות המייל של החברים מוסתרים.
               </p>
 
+              {isGroupAdmin && unitData.enabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMembersModal(false);
+                    setShowUnitsManager(true);
+                  }}
+                  className="w-full bg-indigo-50 border border-indigo-200 text-indigo-700 py-2 rounded-xl text-xs font-bold"
+                >
+                  {t(`units.${activeGroup.type}.manageTitle`, {
+                    count: unitData.units.length,
+                  })}
+                </button>
+              )}
+
               {loadingMembers ? (
                 <div className="py-6 text-center text-xs text-slate-400">
                   טוען רשימת חברים...
@@ -3506,7 +3620,9 @@ function AppContent() {
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {groupMembersList.map((m) => {
                     const mName = m.profiles?.display_name || "חבר קבוצה";
-                    const mUnit = m.unit_key ? `יחידה: ${m.unit_key}` : "";
+                    const mUnit = m.unit_key
+                      ? `${t("units.unitPrefix")} ${m.unit_key}`
+                      : "";
                     const mRel = m.member_relation
                       ? `(${m.member_relation})`
                       : "";
@@ -3545,6 +3661,23 @@ function AppContent() {
                               ? t("common.admin")
                               : t("common.member")}
                           </span>
+
+                          {isGroupAdmin && managedUnits && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMembersModal(false);
+                                setUnitPickerMember(m);
+                              }}
+                              title={t("units.pickForMember", { name: mName })}
+                              aria-label={t("units.pickForMember", {
+                                name: mName,
+                              })}
+                              className="p-1 text-slate-400 hover:text-indigo-600"
+                            >
+                              <Link2 size={14} />
+                            </button>
+                          )}
 
                           {isGroupAdmin && !isSelf && (
                             <>
@@ -3605,18 +3738,46 @@ function AppContent() {
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
                 />
               </div>
-              <div>
-                <label className="text-xs font-bold text-slate-600">
-                  {t("membership.unit")}
-                </label>
-                <input
-                  type="text"
-                  placeholder={t("membership.unitPlaceholder")}
-                  value={editUnitKey}
-                  onChange={(e) => setEditUnitKey(e.target.value)}
-                  className="w-full border p-2.5 rounded-xl text-sm mt-1 font-bold text-indigo-700"
-                />
-              </div>
+              {unitData.enabled ? (
+                <div>
+                  <span className="text-xs font-bold text-slate-600">
+                    {t(`units.${activeGroup.type}.mine`)}
+                  </span>
+                  <div className="flex items-center justify-between gap-2 border border-slate-200 bg-slate-50 p-2.5 rounded-xl text-sm mt-1">
+                    <span className="font-bold text-indigo-700">
+                      {unitData.myUnits.map((u) => u.unitName).join(", ") ||
+                        (managedUnits
+                          ? t("units.noneChosen")
+                          : t("units.noListYet"))}
+                    </span>
+                    {managedUnits && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowProfileModal(false);
+                          openMyUnitPicker();
+                        }}
+                        className="text-xs font-bold text-indigo-600 underline"
+                      >
+                        {t("units.change")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs font-bold text-slate-600">
+                    {t("membership.unit")}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={t("membership.unitPlaceholder")}
+                    value={editUnitKey}
+                    onChange={(e) => setEditUnitKey(e.target.value)}
+                    className="w-full border p-2.5 rounded-xl text-sm mt-1 font-bold text-indigo-700"
+                  />
+                </div>
+              )}
               <div>
                 <label className="text-xs font-bold text-slate-600">
                   {t("membership.relation")}
