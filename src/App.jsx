@@ -16,7 +16,6 @@ import {
   Clock,
   Archive,
   LogOut,
-  ShieldCheck,
   Lock,
   KeyRound,
   Copy,
@@ -58,6 +57,7 @@ import { TRANSLATIONS } from "./i18n/translations";
 import AttendanceView from "./components/AttendanceView";
 import WeeklySummaryModal from "./components/WeeklySummaryModal";
 import GroupSwitcher from "./components/GroupSwitcher";
+import PushPrompt from "./components/PushPrompt";
 import PushToggle from "./components/PushToggle";
 
 const GROUP_TYPE_EMOJI = {
@@ -2851,23 +2851,14 @@ function AppContent() {
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   onClick={openProfileModal}
-                  className="bg-indigo-700/80 hover:bg-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border border-indigo-400/30 transition truncate"
+                  title={currentUser}
+                  className="min-w-0 bg-indigo-700/80 hover:bg-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border border-indigo-400/30 transition truncate"
                 >
                   <UserCog size={13} className="shrink-0" />{" "}
-                  <span className="truncate">{currentUser}</span>
-                </button>
-                {activeGroup && (
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0 ${
-                      isGroupAdmin
-                        ? "bg-amber-400 text-slate-900 font-bold"
-                        : "bg-indigo-700/50 text-indigo-200"
-                    }`}
-                  >
-                    <ShieldCheck size={10} />{" "}
-                    {isGroupAdmin ? t("common.admin") : t("common.member")}
+                  <span className="truncate">
+                    {profile?.display_name || currentUser}
                   </span>
-                )}
+                </button>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
@@ -3174,6 +3165,7 @@ function AppContent() {
             </div>
           ) : (
             <main className="p-4 space-y-3 pb-24">
+              <PushPrompt />
               {!activeGroupEnabledTabs.includes(activeTab) ? (
                 <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
                   מעביר ללשונית פעילה...
@@ -3596,12 +3588,14 @@ function AppContent() {
               className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl"
             >
               <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-                <UserCog size={20} className="text-indigo-600" /> עריכת שיוך
-                בקבוצה: {activeGroup?.name}
+                <UserCog size={20} className="text-indigo-600 shrink-0" />
+                <span>
+                  {t("membership.title", { group: activeGroup?.name || "" })}
+                </span>
               </h3>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  שם תצוגה כללי
+                  {t("membership.displayName")}
                 </label>
                 <input
                   type="text"
@@ -3613,11 +3607,11 @@ function AppContent() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  יחידה / שם ילד / מספר דירה בקבוצה זו (למשל: ארי / דירה 1)
+                  {t("membership.unit")}
                 </label>
                 <input
                   type="text"
-                  placeholder="למשל: ארי"
+                  placeholder={t("membership.unitPlaceholder")}
                   value={editUnitKey}
                   onChange={(e) => setEditUnitKey(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1 font-bold text-indigo-700"
@@ -3625,11 +3619,11 @@ function AppContent() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  תפקיד / ייחוס בקבוצה זו (למשל: אבא / אמא / שוכר / צוות)
+                  {t("membership.relation")}
                 </label>
                 <input
                   type="text"
-                  placeholder="למשל: אבא"
+                  placeholder={t("membership.relationPlaceholder")}
                   value={editMemberRelation}
                   onChange={(e) => setEditMemberRelation(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
