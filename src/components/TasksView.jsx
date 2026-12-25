@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useLanguage } from "../i18n/LanguageContext";
+import { useOnce } from "../hooks/useOnce";
 import { formatEventDate, toLocalIso } from "../utils/date";
 import { displayStored } from "../utils/storedText";
 import { getMemberLabel } from "../utils/memberLabel";
@@ -34,6 +35,8 @@ export default function TasksView({
   formatHebrewDate,
 }) {
   const { isRTL, t } = useLanguage();
+
+  const { once, isBusy } = useOnce();
 
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -213,7 +216,8 @@ export default function TasksView({
     ]);
 
     if (!error) {
-      await notify([assigneeId], ({ t, formatDate }) =>
+      // Not awaited: the task is saved, so the form can be used again
+      notify([assigneeId], ({ t, formatDate }) =>
         withDueDate(
           t(isImportant ? "newTaskImportant" : "newTask", {
             name: currentUser,
@@ -361,7 +365,7 @@ export default function TasksView({
     <div dir={isRTL ? "rtl" : "ltr"} className="space-y-4 pt-1">
       {/* טופס הוספת משימה */}
       <form
-        onSubmit={handleAddTask}
+        onSubmit={(e) => once("add", handleAddTask, e)}
         className="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-4 space-y-3.5"
       >
         <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
@@ -440,9 +444,11 @@ export default function TasksView({
 
           <button
             type="submit"
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-2xl text-sm transition shadow-sm flex items-center justify-center gap-1.5"
+            disabled={isBusy("add")}
+            className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold py-2.5 rounded-2xl text-sm transition shadow-sm flex items-center justify-center gap-1.5"
           >
-            <Plus size={16} /> {t("tasks.addButton")}
+            <Plus size={16} />{" "}
+            {isBusy("add") ? t("common.saving") : t("tasks.addButton")}
           </button>
         </div>
       </form>
@@ -649,7 +655,9 @@ export default function TasksView({
                         {isMyTask(task) ? (
                           <button
                             type="button"
-                            onClick={() => sendAckToGroupAdmins(task)}
+                            onClick={() =>
+                              once(`ack-${task.id}`, sendAckToGroupAdmins, task)
+                            }
                             className={`px-2.5 py-1.5 rounded-xl transition text-xs font-bold flex items-center gap-1 ${
                               justAcked
                                 ? "bg-emerald-100 text-emerald-800"
@@ -667,7 +675,13 @@ export default function TasksView({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => handleSendManualReminder(task)}
+                            onClick={() =>
+                              once(
+                                `remind-${task.id}`,
+                                handleSendManualReminder,
+                                task,
+                              )
+                            }
                             className={`p-2 rounded-xl transition text-xs font-bold flex items-center gap-1 ${
                               justReminded
                                 ? "bg-amber-100 text-amber-800"

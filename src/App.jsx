@@ -72,6 +72,7 @@ import UnitPickerModal from "./components/UnitPickerModal";
 import UnitsManagerModal from "./components/UnitsManagerModal";
 import UnitsNotice from "./components/UnitsNotice";
 import { useGroupUnits } from "./hooks/useGroupUnits";
+import { useOnce } from "./hooks/useOnce";
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -345,6 +346,7 @@ function AppContent() {
   const [newChecklistInput, setNewChecklistInput] = useState("");
   const [inlineItemInputs, setInlineItemInputs] = useState({});
   const [isSaving, setIsSaving] = useState(false);
+  const { once, isBusy } = useOnce();
   const savingLockRef = useRef(false);
   const fetchSeqRef = useRef(0);
   const activeGroupIdRef = useRef(null);
@@ -3445,7 +3447,9 @@ function AppContent() {
                       removeInlineChecklistItem={removeInlineChecklistItem}
                       inlineItemInputs={inlineItemInputs}
                       setInlineItemInputs={setInlineItemInputs}
-                      sendEventReminder={sendEventReminder}
+                      sendEventReminder={(ev) =>
+                        once(`event-${ev.id}`, sendEventReminder, ev)
+                      }
                       onToggleReaction={(item, emoji) =>
                         handleToggleReaction("events", item, emoji)
                       }
@@ -3467,7 +3471,14 @@ function AppContent() {
                       openEditItemModal={openEditItemModal}
                       handleDeleteItem={handleDeleteItem}
                       handleVotePoll={handleVotePoll}
-                      convertPollOptionToEvent={convertPollOptionToEvent}
+                      convertPollOptionToEvent={(poll, option) =>
+                        once(
+                          `poll-${poll.id}`,
+                          convertPollOptionToEvent,
+                          poll,
+                          option,
+                        )
+                      }
                     />
                   )}
 
@@ -3489,7 +3500,14 @@ function AppContent() {
                       onEditCollection={openEditItemModal}
                       onDeleteCollection={handleDeleteItem}
                       onToggleUnitPaid={toggleCollectionPaid}
-                      onSendUnitReminder={sendCollectionReminder}
+                      onSendUnitReminder={(col, unpaidUnits) =>
+                        once(
+                          `collection-${col.id}`,
+                          sendCollectionReminder,
+                          col,
+                          unpaidUnits,
+                        )
+                      }
                     />
                   )}
 
@@ -3952,7 +3970,7 @@ function AppContent() {
         {showAssetModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <form
-              onSubmit={handleSaveAsset}
+              onSubmit={(e) => once("asset", handleSaveAsset, e)}
               className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl"
             >
               <div className="flex justify-between items-center border-b pb-2">
@@ -4054,9 +4072,10 @@ function AppContent() {
               <div className="flex gap-2 pt-2">
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold"
+                  disabled={isBusy("asset")}
+                  className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold disabled:opacity-60"
                 >
-                  {t("common.save")}
+                  {isBusy("asset") ? t("common.saving") : t("common.save")}
                 </button>
                 <button
                   type="button"
@@ -4575,7 +4594,7 @@ function AppContent() {
         {showGroupModal && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
             <form
-              onSubmit={handleSaveGroup}
+              onSubmit={(e) => once("group", handleSaveGroup, e)}
               className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-2xl max-h-[85vh] overflow-y-auto"
             >
               <div className="flex justify-between items-center border-b pb-2">
@@ -4784,9 +4803,12 @@ function AppContent() {
               <div className="flex gap-2 pt-2">
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-bold"
+                  disabled={isBusy("group")}
+                  className="flex-1 bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-bold disabled:opacity-60"
                 >
-                  {t("common.saveChanges")}
+                  {isBusy("group")
+                    ? t("common.saving")
+                    : t("common.saveChanges")}
                 </button>
                 <button
                   type="button"
