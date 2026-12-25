@@ -253,10 +253,7 @@ export default function CollectionsView({
         if (!uploadErr) {
           proofPath = filePath;
         } else {
-          console.warn(
-            "העלאת אסמכתא ל-Storage לא הושלמה:",
-            uploadErr.message,
-          );
+          console.warn("העלאת אסמכתא ל-Storage לא הושלמה:", uploadErr.message);
           alert(t("collections.proofUploadFailed"));
         }
       }
@@ -528,6 +525,7 @@ export default function CollectionsView({
                     type="button"
                     onClick={() =>
                       shareToWhatsApp({
+                        t,
                         type: "collection",
                         title: col.title,
                         details: `${t("collections.shareDetails", { amount: col.amount })}${dueSuffix}`,

@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useLanguage } from "../i18n/LanguageContext";
-import { toLocalIso } from "../utils/date";
+import { formatEventDate, toLocalIso } from "../utils/date";
+import { displayStored } from "../utils/storedText";
 import { getMemberLabel } from "../utils/memberLabel";
 import { sendNotifications } from "../utils/notify";
 import { isTaskMine, personName } from "../utils/people";
@@ -26,6 +27,7 @@ export default function TasksView({
   displayName,
   groupMembersList = [],
   events = [],
+  formatHebrewDate,
 }) {
   const { isRTL, t } = useLanguage();
 
@@ -67,7 +69,11 @@ export default function TasksView({
   }
 
   function assigneeName(task) {
-    return personName(task.assigned_user_id, task.assigned_to, groupMembersList);
+    return personName(
+      task.assigned_user_id,
+      task.assigned_to,
+      groupMembersList,
+    );
   }
 
   function notify(recipientIds, message, options) {
@@ -155,8 +161,10 @@ export default function TasksView({
       lines.push(t("tasks.summaryNoEvents"));
     } else {
       upcomingEvents.slice(0, 6).forEach((ev, idx) => {
-        const datePart = ev.date_str || ev.event_date;
-        const locPart = ev.location ? ` | ${ev.location}` : "";
+        const datePart = formatEventDate(ev, formatHebrewDate);
+        const locPart = ev.location
+          ? ` | ${displayStored(ev.location, t)}`
+          : "";
         lines.push(`${idx + 1}. ${ev.title} (${datePart})${locPart}`);
       });
     }
@@ -213,7 +221,7 @@ export default function TasksView({
       setIsImportant(false);
       fetchGroupData();
     } else {
-      alert("שגיאה בהוספת משימה: " + error.message);
+      alert(t("errors.save", { error: error.message }));
     }
   }
 
@@ -260,7 +268,7 @@ export default function TasksView({
       ? { status: nextStatus, completed_by: null, completed_at: null }
       : {
           status: nextStatus,
-          completed_by: currentUser || displayName || "משתמש",
+          completed_by: currentUser || displayName || t("common.user"),
           completed_at: new Date().toISOString(),
         };
 

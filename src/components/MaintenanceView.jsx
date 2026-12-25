@@ -8,7 +8,9 @@ import {
   AlertTriangle,
   Calendar,
 } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
 import { toLocalIso } from "../utils/date";
+import { displayStored } from "../utils/storedText";
 
 export default function MaintenanceView({
   assets = [],
@@ -19,6 +21,7 @@ export default function MaintenanceView({
   onMarkServicedToday,
   formatHebrewDate,
 }) {
+  const { t, isRTL } = useLanguage();
   const [filterMode, setFilterMode] = useState("all"); // "all" | "urgent" | "ok"
 
   function getAssetSchedule(asset) {
@@ -28,7 +31,7 @@ export default function MaintenanceView({
         nextDateStr: null,
         diffDays: null,
         status: "unknown",
-        label: "לא הוגדר תאריך",
+        label: t("maintenance.unknownDate"),
       };
     }
 
@@ -49,7 +52,7 @@ export default function MaintenanceView({
         nextDateStr: nextIso,
         diffDays,
         status: "overdue",
-        label: `באיחור של ${Math.abs(diffDays)} ימים`,
+        label: t("maintenance.overdueDays", { days: Math.abs(diffDays) }),
       };
     }
     if (diffDays <= 30) {
@@ -57,14 +60,14 @@ export default function MaintenanceView({
         nextDateStr: nextIso,
         diffDays,
         status: "due_soon",
-        label: `בעוד ${diffDays} ימים`,
+        label: t("maintenance.inDays", { days: diffDays }),
       };
     }
     return {
       nextDateStr: nextIso,
       diffDays,
       status: "ok",
-      label: `בעוד ${diffDays} ימים`,
+      label: t("maintenance.inDays", { days: diffDays }),
     };
   }
 
@@ -84,13 +87,16 @@ export default function MaintenanceView({
   });
 
   return (
-    <div className="space-y-3" dir="rtl">
+    <div className="space-y-3" dir={isRTL ? "rtl" : "ltr"}>
       <div className="flex justify-between items-center gap-2 flex-wrap">
         <div className="flex gap-1.5 text-xs font-bold flex-wrap">
           {[
-            { id: "all", label: `הכל (${assets.length})` },
-            { id: "urgent", label: "דורש טיפול / קרוב ⚠️" },
-            { id: "ok", label: "תקין לעכשיו ✅" },
+            {
+              id: "all",
+              label: t("maintenance.filterAll", { count: assets.length }),
+            },
+            { id: "urgent", label: t("maintenance.filterUrgent") },
+            { id: "ok", label: t("maintenance.filterOk") },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -113,7 +119,7 @@ export default function MaintenanceView({
             onClick={openCreateAssetModal}
             className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1 font-bold shadow-xs transition shrink-0"
           >
-            <Plus size={14} /> נכס / מכשיר חדש
+            <Plus size={14} /> {t("maintenance.addAsset")}
           </button>
         )}
       </div>
@@ -123,8 +129,8 @@ export default function MaintenanceView({
           <Wrench size={24} className="mx-auto text-slate-400" />
           <p className="text-xs text-slate-500">
             {assets.length === 0
-              ? "אין עדיין נכסים או מכשירים מוגדרים למעקב תחזוקה."
-              : "אין נכסים העונים על תנאי הסינון."}
+              ? t("maintenance.emptyAll")
+              : t("maintenance.emptyFiltered")}
           </p>
         </div>
       ) : (
@@ -152,7 +158,8 @@ export default function MaintenanceView({
                   <div className="space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-bold">
-                        {asset.category || "תחזוקה"}
+                        {displayStored(asset.category, t) ||
+                          t("maintenance.defaultCategory")}
                       </span>
                       {isUrgent && (
                         <span
@@ -177,7 +184,7 @@ export default function MaintenanceView({
                         type="button"
                         onClick={() => openEditAssetModal?.(asset)}
                         className="p-1 hover:text-indigo-600 transition"
-                        title="ערוך נכס"
+                        title={t("maintenance.editTitle")}
                       >
                         <Edit2 size={14} />
                       </button>
@@ -185,7 +192,7 @@ export default function MaintenanceView({
                         type="button"
                         onClick={() => handleDeleteAsset?.(asset.id)}
                         className="p-1 hover:text-rose-600 transition"
-                        title="מחק נכס"
+                        title={t("maintenance.deleteTitle")}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -202,14 +209,15 @@ export default function MaintenanceView({
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap text-xs">
                   <div className="text-slate-500 flex items-center gap-3 flex-wrap">
                     <span className="inline-flex items-center gap-1">
-                      <Calendar size={12} /> אחרון:{" "}
+                      <Calendar size={12} /> {t("maintenance.lastPrefix")}{" "}
                       {asset.last_service_date && formatHebrewDate
                         ? formatHebrewDate(asset.last_service_date)
-                        : asset.last_service_date || "לא צוין"}
+                        : asset.last_service_date ||
+                          t("maintenance.notSpecified")}
                     </span>
                     {schedule.nextDateStr && (
                       <span>
-                        הבא:{" "}
+                        {t("maintenance.nextPrefix")}{" "}
                         {formatHebrewDate
                           ? formatHebrewDate(schedule.nextDateStr)
                           : schedule.nextDateStr}
@@ -223,7 +231,8 @@ export default function MaintenanceView({
                       onClick={() => onMarkServicedToday(asset)}
                       className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition"
                     >
-                      <CheckCircle2 size={13} /> בוצע היום
+                      <CheckCircle2 size={13} />{" "}
+                      {t("maintenance.markDoneToday")}
                     </button>
                   )}
                 </div>

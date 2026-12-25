@@ -7,9 +7,7 @@ export function usesUnitList(groupType) {
 
 // Must match qg_unit_match in the database
 export function unitMatchKey(name) {
-  return (name || "")
-    .replace(/[\s"'`´’‘“”׳״.־–-]+/g, "")
-    .toLowerCase();
+  return (name || "").replace(/[\s"'`´’‘“”׳״.־–-]+/g, "").toLowerCase();
 }
 
 export function parseUnitNames(text) {

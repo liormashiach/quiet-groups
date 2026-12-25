@@ -11,6 +11,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useLanguage } from "../i18n/LanguageContext";
+import { displayStored } from "../utils/storedText";
 
 export default function RecommendationsView({
   recommendations = [],
@@ -22,7 +23,7 @@ export default function RecommendationsView({
   openEditItemModal,
   handleDeleteItem,
 }) {
-  const { t, isRTL, lang } = useLanguage();
+  const { t, isRTL, locale } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
 
   function isItemExpired(item) {
@@ -133,7 +134,7 @@ export default function RecommendationsView({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {rec.category && (
                     <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold flex items-center gap-1">
-                      <Star size={10} /> {rec.category}
+                      <Star size={10} /> {displayStored(rec.category, t)}
                     </span>
                   )}
                   {contactInfo && (
@@ -218,9 +219,7 @@ export default function RecommendationsView({
                 </span>
                 {rec.created_at && (
                   <span>
-                    {new Date(rec.created_at).toLocaleDateString(
-                      lang === "en" ? "en-US" : "he-IL",
-                    )}
+                    {new Date(rec.created_at).toLocaleDateString(locale)}
                   </span>
                 )}
               </div>

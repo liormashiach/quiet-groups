@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { X, Copy, Check, Share2, CalendarDays, Sparkles } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
+import { formatEventDate } from "../utils/date";
+import { LOCATION_TBD } from "../utils/storedText";
 
 function getLocalIso(dateObj) {
   const y = dateObj.getFullYear();
@@ -17,6 +20,7 @@ export default function WeeklySummaryModal({
   announcements = [],
   formatHebrewDate,
 }) {
+  const { t, isRTL } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [includeTasks, setIncludeTasks] = useState(true);
   const [includeAnnouncements, setIncludeAnnouncements] = useState(true);
@@ -51,14 +55,14 @@ export default function WeeklySummaryModal({
 
     // 3. משימות פתוחות
     const openTasks = tasks
-      .filter((t) => {
-        const status = (t.status || "").toLowerCase();
+      .filter((task) => {
+        const status = (task.status || "").toLowerCase();
         return status !== "done" && status !== "completed";
       })
       .slice(0, 5);
 
     const lines = [];
-    lines.push(`*📅 סיכום שבועי — ${activeGroup.name}*`);
+    lines.push(t("weeklySummary.msgTitle", { group: activeGroup.name }));
     lines.push(
       `(${formatHebrewDate ? formatHebrewDate(todayIso) : todayIso} – ${
         formatHebrewDate ? formatHebrewDate(nextWeekIso) : nextWeekIso
@@ -67,25 +71,23 @@ export default function WeeklySummaryModal({
     lines.push("");
 
     if (includeAnnouncements && activeAnnouncements.length > 0) {
-      lines.push("*📢 עדכונים חשובים:*");
+      lines.push(t("weeklySummary.msgUpdates"));
       activeAnnouncements.forEach((a) => {
         lines.push(`• ${a.title}`);
       });
       lines.push("");
     }
 
-    lines.push("*🗓️ מה קורה השבוע:*");
+    lines.push(t("weeklySummary.msgThisWeek"));
     if (upcomingEvents.length === 0) {
-      lines.push("• אין אירועים מיוחדים השבוע — שגרה שקטה ונעימה! 🌿");
+      lines.push(t("weeklySummary.msgNoEvents"));
     } else {
       upcomingEvents.forEach((ev) => {
-        const dateLabel =
-          ev.date_str ||
-          (formatHebrewDate
-            ? formatHebrewDate(ev.event_date, ev.event_time)
-            : ev.event_date);
+        const dateLabel = formatHebrewDate
+          ? formatEventDate(ev, formatHebrewDate)
+          : ev.event_date;
         const locPart =
-          ev.location && ev.location !== "ייקבע בהמשך"
+          ev.location && ev.location !== LOCATION_TBD
             ? ` | 📍 ${ev.location}`
             : "";
         lines.push(`• *${ev.title}* — ${dateLabel}${locPart}`);
@@ -94,7 +96,9 @@ export default function WeeklySummaryModal({
           const unassigned = ev.checklist.filter((c) => !c.assignedTo);
           if (unassigned.length > 0) {
             lines.push(
-              `  _(עדיין צריך: ${unassigned.map((u) => u.item).join(", ")})_`,
+              `  _(${t("weeklySummary.msgStillNeeded", {
+                items: unassigned.map((u) => u.item).join(", "),
+              })})_`,
             );
           }
         }
@@ -103,11 +107,11 @@ export default function WeeklySummaryModal({
     lines.push("");
 
     if (includeTasks && openTasks.length > 0) {
-      lines.push("*✅ משימות פתוחות:*");
-      openTasks.forEach((t) => {
-        const assignee = t.assigned_to || t.assignee;
+      lines.push(t("weeklySummary.msgTasks"));
+      openTasks.forEach((task) => {
+        const assignee = task.assigned_to || task.assignee;
         lines.push(
-          `• ${t.title}${assignee ? ` (${assignee.split("(")[0].trim()})` : ""}`,
+          `• ${task.title}${assignee ? ` (${assignee.split("(")[0].trim()})` : ""}`,
         );
       });
       lines.push("");
@@ -115,7 +119,7 @@ export default function WeeklySummaryModal({
 
     if (activeGroup.invite_code) {
       const appUrl = `${window.location.origin}/?join=${activeGroup.invite_code}`;
-      lines.push(`לפרטים נוספים ועדכונים בלי חפירות:`);
+      lines.push(t("weeklySummary.msgFooter"));
       lines.push(appUrl);
     }
 
@@ -126,6 +130,7 @@ export default function WeeklySummaryModal({
     tasks,
     announcements,
     formatHebrewDate,
+    t,
     includeTasks,
     includeAnnouncements,
     includeMissingChecklist,
@@ -139,7 +144,7 @@ export default function WeeklySummaryModal({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      alert("לא ניתן להעתיק אוטומטית — סמן את הטקסט והעתק ידנית.");
+      alert(t("weeklySummary.copyFallback"));
     }
   }
 
@@ -155,7 +160,7 @@ export default function WeeklySummaryModal({
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div
         className="bg-white w-full max-w-md rounded-2xl p-5 space-y-3.5 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col"
-        dir="rtl"
+        dir={isRTL ? "rtl" : "ltr"}
       >
         <div className="flex items-center justify-between border-b pb-2.5 shrink-0">
           <div className="flex items-center gap-2">
@@ -164,10 +169,10 @@ export default function WeeklySummaryModal({
             </div>
             <div>
               <h3 className="font-bold text-sm text-slate-800">
-                מחולל סיכום שבוע
+                {t("weeklySummary.title")}
               </h3>
               <p className="text-[11px] text-slate-500">
-                מוכן לשליחה ישירה לוואטסאפ
+                {t("weeklySummary.subtitle")}
               </p>
             </div>
           </div>
@@ -184,17 +189,17 @@ export default function WeeklySummaryModal({
         <div className="flex flex-wrap gap-1.5 shrink-0">
           {[
             {
-              label: "עדכונים חשובים",
+              label: t("weeklySummary.includeAnnouncements"),
               active: includeAnnouncements,
               toggle: () => setIncludeAnnouncements((v) => !v),
             },
             {
-              label: "משימות פתוחות",
+              label: t("weeklySummary.includeTasks"),
               active: includeTasks,
               toggle: () => setIncludeTasks((v) => !v),
             },
             {
-              label: "ציוד חסר לאירוע",
+              label: t("weeklySummary.includeMissingChecklist"),
               active: includeMissingChecklist,
               toggle: () => setIncludeMissingChecklist((v) => !v),
             },
@@ -229,7 +234,7 @@ export default function WeeklySummaryModal({
             onClick={handleShareWhatsApp}
             className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
           >
-            <Share2 size={15} /> שלח לוואטסאפ
+            <Share2 size={15} /> {t("weeklySummary.sendWhatsApp")}
           </button>
           <button
             type="button"
@@ -237,7 +242,7 @@ export default function WeeklySummaryModal({
             className="px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
           >
             {copied ? <Check size={15} /> : <Copy size={15} />}
-            {copied ? "הועתק!" : "העתק"}
+            {t(copied ? "weeklySummary.copied" : "weeklySummary.copy")}
           </button>
         </div>
       </div>

@@ -153,6 +153,7 @@ export default function PollsView({
                     type="button"
                     onClick={() =>
                       shareToWhatsApp({
+                        t,
                         type: "poll",
                         title: poll.question,
                         details: t("polls.shareDetails", {
@@ -274,7 +275,11 @@ export default function PollsView({
                           {t("polls.voters", {
                             names: opt.votersList
                               .map((v) =>
-                                personName(v.user_id, v.label, groupMembersList),
+                                personName(
+                                  v.user_id,
+                                  v.label,
+                                  groupMembersList,
+                                ),
                               )
                               .join(", "),
                           })}

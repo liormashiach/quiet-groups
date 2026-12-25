@@ -11,6 +11,8 @@ import {
   PackagePlus,
   Loader2,
 } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
+import { displayStored } from "../utils/storedText";
 
 const CATEGORIES = [
   "כללי",
@@ -22,25 +24,27 @@ const CATEGORIES = [
   "ציוד ואירועים",
 ];
 
+// Item names are translated when the bundles are first created; categories are
+// saved in Hebrew like everywhere else (see utils/storedText.js)
 const DEFAULT_TEMPLATES = [
   {
-    title: "🛒 קניות שבת בסיסיות",
+    titleKey: "weekendTitle",
     items: [
-      { title: "חלב 3%", category: "מוצרי חלב וביצים" },
-      { title: "ביצים L", category: "מוצרי חלב וביצים" },
-      { title: "לחם פרוס", category: "כללי" },
-      { title: "גבינה לבנה", category: "מוצרי חלב וביצים" },
-      { title: "עגבניות", category: "פירות וירקות" },
-      { title: "מלפפונים", category: "פירות וירקות" },
+      ["milk", "מוצרי חלב וביצים"],
+      ["eggs", "מוצרי חלב וביצים"],
+      ["bread", "כללי"],
+      ["whiteCheese", "מוצרי חלב וביצים"],
+      ["tomatoes", "פירות וירקות"],
+      ["cucumbers", "פירות וירקות"],
     ],
   },
   {
-    title: "⛺ ציוד ואוכל לקמפינג",
+    titleKey: "campingTitle",
     items: [
-      { title: "פחמים ומדליק פחמים", category: "ציוד ואירועים" },
-      { title: "כלים חד פעמיים", category: "ציוד ואירועים" },
-      { title: "שישיית מים מינרליים", category: "מזווה ושימורים" },
-      { title: "מרשמלו ושיפודים", category: "מזווה ושימורים" },
+      ["charcoal", "ציוד ואירועים"],
+      ["disposables", "ציוד ואירועים"],
+      ["water", "מזווה ושימורים"],
+      ["marshmallows", "מזווה ושימורים"],
     ],
   },
 ];
@@ -52,6 +56,7 @@ export default function ShoppingTemplatesModal({
   groupId,
   currentUser,
 }) {
+  const { t, isRTL } = useLanguage();
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -89,9 +94,12 @@ export default function ShoppingTemplatesModal({
         // Seed starter bundles into Supabase on first open
         const seedRows = DEFAULT_TEMPLATES.map((tpl) => ({
           group_id: groupId,
-          title: tpl.title,
-          items: tpl.items,
-          created_by: currentUser || "מערכת",
+          title: t(`templates.${tpl.titleKey}`),
+          items: tpl.items.map(([key, category]) => ({
+            title: t(`templates.${key}`),
+            category,
+          })),
+          created_by: currentUser || t("templates.system"),
         }));
         const { data: seeded } = await supabase
           .from("shopping_templates")
@@ -157,7 +165,7 @@ export default function ShoppingTemplatesModal({
 
         if (!error && data) {
           setTemplates((prev) =>
-            prev.map((t) => (t.id === editingId ? data : t)),
+            prev.map((tpl) => (tpl.id === editingId ? data : tpl)),
           );
         }
       } else {
@@ -183,8 +191,8 @@ export default function ShoppingTemplatesModal({
   }
 
   async function handleDeleteTemplate(id) {
-    if (!window.confirm("למחוק ערכה זו מהענן לכל בני הבית?")) return;
-    setTemplates((prev) => prev.filter((t) => t.id !== id));
+    if (!window.confirm(t("templates.deleteConfirm"))) return;
+    setTemplates((prev) => prev.filter((tpl) => tpl.id !== id));
     await supabase.from("shopping_templates").delete().eq("id", id);
   }
 
@@ -206,17 +214,17 @@ export default function ShoppingTemplatesModal({
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div
         className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-xl border border-slate-100 max-h-[88vh] flex flex-col"
-        dir="rtl"
+        dir={isRTL ? "rtl" : "ltr"}
       >
         <div className="flex justify-between items-center border-b pb-3 shrink-0">
           <div className="flex items-center gap-2">
             <ChefHat size={20} className="text-amber-600" />
             <h3 className="font-bold text-base text-slate-800">
               {mode === "list"
-                ? "ערכות קנייה ומתכונים משותפים (BOM)"
+                ? t("templates.listTitle")
                 : editingId
-                  ? "עריכת ערכת קנייה"
-                  : "בניית ערכת קנייה חדשה"}
+                  ? t("templates.editTitle")
+                  : t("templates.newTitle")}
             </h3>
           </div>
           <button
@@ -231,25 +239,23 @@ export default function ShoppingTemplatesModal({
         {mode === "list" && (
           <>
             <div className="flex justify-between items-center gap-2 shrink-0">
-              <p className="text-xs text-slate-500">
-                כל ערכה שתיצור או תעדכן מסתנכרנת אוטומטית בין כל בני הבית:
-              </p>
+              <p className="text-xs text-slate-500">{t("templates.intro")}</p>
               <button
                 type="button"
                 onClick={startCreateNew}
                 className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1 shrink-0 shadow-xs transition"
               >
-                <PackagePlus size={14} /> ערכה חדשה +
+                <PackagePlus size={14} /> {t("templates.new")}
               </button>
             </div>
 
             {loading ? (
               <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
-                <Loader2 size={16} className="animate-spin" /> טוען ערכות
-                מהענן...
+                <Loader2 size={16} className="animate-spin" />{" "}
+                {t("templates.loading")}
               </div>
             ) : (
-              <div className="space-y-2.5 overflow-y-auto flex-1 pr-0.5">
+              <div className="space-y-2.5 overflow-y-auto flex-1 pe-0.5">
                 {templates.map((tpl) => (
                   <div
                     key={tpl.id}
@@ -261,7 +267,9 @@ export default function ShoppingTemplatesModal({
                           {tpl.title}
                         </h4>
                         <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded-full font-bold shrink-0">
-                          {tpl.items?.length || 0} פריטים
+                          {t("templates.itemsCount", {
+                            count: tpl.items?.length || 0,
+                          })}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 line-clamp-2">
@@ -274,7 +282,7 @@ export default function ShoppingTemplatesModal({
                         type="button"
                         onClick={() => startEditTemplate(tpl)}
                         className="p-1.5 text-slate-400 hover:text-indigo-600 bg-white border border-slate-200 rounded-lg transition"
-                        title="ערוך ערכה"
+                        title={t("templates.edit")}
                       >
                         <Edit2 size={13} />
                       </button>
@@ -282,7 +290,7 @@ export default function ShoppingTemplatesModal({
                         type="button"
                         onClick={() => handleDeleteTemplate(tpl.id)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 bg-white border border-slate-200 rounded-lg transition"
-                        title="מחק ערכה"
+                        title={t("templates.delete")}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -293,7 +301,11 @@ export default function ShoppingTemplatesModal({
                         className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition"
                       >
                         <ShoppingCart size={13} />
-                        {isDeploying ? "מוסיף..." : "הוסף לרשימה"}
+                        {t(
+                          isDeploying
+                            ? "templates.adding"
+                            : "templates.addToList",
+                        )}
                       </button>
                     </div>
                   </div>
@@ -307,11 +319,11 @@ export default function ShoppingTemplatesModal({
           <div className="space-y-3.5 overflow-y-auto flex-1">
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                שם הערכה / המתכון / האירוע
+                {t("templates.name")}
               </label>
               <input
                 type="text"
-                placeholder="למשל: יום הולדת, קמפינג, עוגת שוקולד..."
+                placeholder={t("templates.namePlaceholder")}
                 value={bundleTitle}
                 onChange={(e) => setBundleTitle(e.target.value)}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-indigo-500"
@@ -324,7 +336,7 @@ export default function ShoppingTemplatesModal({
             >
               <input
                 type="text"
-                placeholder="שם פריט להוספה לערכה..."
+                placeholder={t("templates.itemPlaceholder")}
                 value={newItemTitle}
                 onChange={(e) => setNewItemTitle(e.target.value)}
                 className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
@@ -336,7 +348,7 @@ export default function ShoppingTemplatesModal({
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {displayStored(cat, t)}
                   </option>
                 ))}
               </select>
@@ -344,14 +356,14 @@ export default function ShoppingTemplatesModal({
                 type="submit"
                 className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
               >
-                <Plus size={13} /> הוסף
+                <Plus size={13} /> {t("templates.add")}
               </button>
             </form>
 
             <div className="space-y-1.5 max-h-48 overflow-y-auto">
               {bundleItems.length === 0 ? (
                 <p className="text-center text-xs text-slate-400 py-4 border border-dashed rounded-xl">
-                  עדיין לא נוספו פריטים לערכה זו.
+                  {t("templates.empty")}
                 </p>
               ) : (
                 bundleItems.map((it, idx) => (
@@ -363,8 +375,8 @@ export default function ShoppingTemplatesModal({
                       <span className="font-bold text-slate-800">
                         {it.title}
                       </span>
-                      <span className="text-[10px] text-slate-400 mr-2">
-                        ({it.category})
+                      <span className="text-[10px] text-slate-400 ms-2">
+                        ({displayStored(it.category, t)})
                       </span>
                     </div>
                     <button
@@ -385,7 +397,7 @@ export default function ShoppingTemplatesModal({
                 onClick={() => setMode("list")}
                 className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-3.5 py-2 rounded-xl font-bold"
               >
-                חזרה לרשימה
+                {t("templates.back")}
               </button>
               <button
                 type="button"
@@ -397,8 +409,8 @@ export default function ShoppingTemplatesModal({
               >
                 <Check size={14} />
                 {isSaving
-                  ? "שומר בענן..."
-                  : `שמור ערכה (${bundleItems.length} פריטים)`}
+                  ? t("templates.saving")
+                  : t("templates.save", { count: bundleItems.length })}
               </button>
             </div>
           </div>

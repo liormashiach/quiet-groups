@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { Phone, Plus, Pencil, Trash2, Copy, Check } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
+import { displayStored } from "../utils/storedText";
 
 export default function ContactsView({
   contacts = [],
@@ -8,6 +10,7 @@ export default function ContactsView({
   openEditItemModal,
   handleDeleteItem,
 }) {
+  const { t, isRTL } = useLanguage();
   const [copiedId, setCopiedId] = useState(null);
 
   function handleCopyPhone(contact) {
@@ -18,14 +21,14 @@ export default function ContactsView({
   }
 
   return (
-    <div className="space-y-3" dir="rtl">
+    <div className="space-y-3" dir={isRTL ? "rtl" : "ltr"}>
       <div className="flex justify-end">
         <button
           type="button"
           onClick={() => openCreateItemModal()}
           className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition"
         >
-          <Plus size={14} /> הוסף איש קשר
+          <Plus size={14} /> {t("contacts.addNew")}
         </button>
       </div>
 
@@ -33,11 +36,10 @@ export default function ContactsView({
         <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center space-y-2">
           <Phone size={24} className="mx-auto text-slate-300" />
           <p className="text-xs font-bold text-slate-600">
-            אין עדיין טלפונים חשובים בקבוצה
+            {t("contacts.emptyDefault")}
           </p>
           <p className="text-[11px] text-slate-400">
-            אפשר להוסיף תחזוקה, חירום, ועד או צוות בלחיצה על &quot;הוסף איש
-            קשר&quot;.
+            {t("contacts.emptyHint")}
           </p>
         </div>
       ) : (
@@ -60,7 +62,7 @@ export default function ContactsView({
                     </span>
                     {contact.role && (
                       <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full font-bold">
-                        {contact.role}
+                        {displayStored(contact.role, t)}
                       </span>
                     )}
                   </div>
@@ -82,11 +84,11 @@ export default function ContactsView({
                         {copiedId === contact.id ? (
                           <>
                             <Check size={11} className="text-emerald-600" />{" "}
-                            הועתק
+                            {t("common.copied")}
                           </>
                         ) : (
                           <>
-                            <Copy size={11} /> העתק
+                            <Copy size={11} /> {t("common.copy")}
                           </>
                         )}
                       </button>
@@ -106,7 +108,7 @@ export default function ContactsView({
                       type="button"
                       onClick={() => openEditItemModal(contact)}
                       className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-                      title="עריכה"
+                      title={t("contacts.editTitle")}
                     >
                       <Pencil size={14} />
                     </button>
@@ -114,7 +116,7 @@ export default function ContactsView({
                       type="button"
                       onClick={() => handleDeleteItem("contacts", contact.id)}
                       className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                      title="מחיקה"
+                      title={t("contacts.deleteTitle")}
                     >
                       <Trash2 size={14} />
                     </button>

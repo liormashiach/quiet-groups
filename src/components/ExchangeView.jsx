@@ -19,6 +19,7 @@ import {
 import ShoppingTemplatesModal from "./ShoppingTemplatesModal";
 import { isSamePerson } from "../utils/people";
 import { useLanguage } from "../i18n/LanguageContext";
+import { displayStored, isRecipeNote } from "../utils/storedText";
 
 export default function ExchangeView({
   exchangeItems = [],
@@ -39,7 +40,7 @@ export default function ExchangeView({
   mode, // "shopping" | "exchange"
   showRecipes = false,
 }) {
-  const { t, isRTL, lang } = useLanguage();
+  const { t, isRTL } = useLanguage();
   const resolvedGroupType = groupType || "";
   const isKindergartenOrBuilding =
     resolvedGroupType === "kindergarten" || resolvedGroupType === "building";
@@ -212,12 +213,11 @@ export default function ExchangeView({
   function renderActionButton(item, taken) {
     if (!toggleExchangeStatus) return null;
     const actionLabel = isShopping
-      ? labels?.exchangeActionBtn && labels.exchangeActionBtn !== "קניתי ✅"
-        ? labels.exchangeActionBtn
-        : "סמן שקניתי"
-      : labels?.exchangeActionBtn || "שמור לי!";
+      ? labels?.purchaseActionBtn || t("exchange.actionBought")
+      : labels?.exchangeActionBtn || t("exchange.actionReserve");
     const undoLabel =
-      labels?.exchangeUndoBtn || (isShopping ? "החזר לרשימה" : "בטל שמירה");
+      labels?.exchangeUndoBtn ||
+      t(isShopping ? "exchange.undoShopping" : "exchange.undoExchange");
 
     return (
       <button
@@ -249,8 +249,7 @@ export default function ExchangeView({
         <div className="bg-emerald-50/90 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center justify-between text-[11px] text-emerald-800">
           <span className="flex items-center gap-1.5 font-semibold">
             <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
-            מדד יעילות קניות: נמנעו <strong>{preventedCount}</strong> רכישות
-            כפולות!
+            {t("exchange.efficiencyBanner", { count: preventedCount })}
           </span>
         </div>
       )}
@@ -262,7 +261,7 @@ export default function ExchangeView({
               type="button"
               onClick={() => setIsRecipeModalOpen(true)}
               className="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition"
-              title="פתח ערכות קנייה ומתכונים"
+              title={t("exchange.recipesTitle")}
             >
               <ChefHat size={14} /> {t("exchange.recipesBtn")}
             </button>
@@ -283,7 +282,7 @@ export default function ExchangeView({
         <div className="relative flex-1 min-w-35">
           <Search
             size={14}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
+            className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400"
           />
           <input
             type="text"
@@ -294,7 +293,7 @@ export default function ExchangeView({
             }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-slate-200 rounded-xl pr-8 pl-3 py-1.5 text-xs focus:outline-none focus:border-indigo-400"
+            className="w-full bg-white border border-slate-200 rounded-xl ps-8 pe-3 py-1.5 text-xs focus:outline-none focus:border-indigo-400"
           />
         </div>
 
@@ -306,7 +305,7 @@ export default function ExchangeView({
               ? "bg-amber-50 text-amber-800 border-amber-300"
               : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
           }`}
-          title="החלף בין תצוגת כרטיסים לרשימה פשוטה"
+          title={t("exchange.toggleViewTitle")}
         >
           {simpleListView ? (
             <>
@@ -327,7 +326,7 @@ export default function ExchangeView({
               ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
               : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
           }`}
-          title="הצג רק פריטים שלי"
+          title={t("exchange.myItemsTitle")}
         >
           <UserCheck size={14} /> {t("exchange.myItems")}
         </button>
@@ -341,22 +340,22 @@ export default function ExchangeView({
               );
 
               if (activeItems.length === 0) {
-                alert("אין כרגע פריטים פעילים ברשימה לשיתוף! 🎉");
+                alert(t("exchange.shareEmptyAlert"));
                 return;
               }
 
               const listText = activeItems
                 .map(
                   (item, idx) =>
-                    `${idx + 1}. ${item.title}${item.condition ? ` (${item.condition})` : ""}`,
+                    `${idx + 1}. ${item.title}${item.condition ? ` (${displayStored(item.condition, t)})` : ""}`,
                 )
                 .join("\n");
 
-              const fullMessage = `🛒 *רשימת קניות פעילה*
+              const fullMessage = `${t("exchange.shareListHeader")}
 
 ${listText}
 
-*צפה והתעדכן בקבוצות שקטות*`;
+${t("exchange.shareFooter")}`;
               window.open(
                 `https://wa.me/?text=${encodeURIComponent(fullMessage)}`,
                 "_blank",
@@ -441,7 +440,7 @@ ${listText}
             <div className="flex justify-between items-center px-1">
               <div className="flex items-center gap-1.5 text-slate-700 font-bold text-xs">
                 <Layers size={13} className="text-indigo-600" />
-                <span>{categoryName}</span>
+                <span>{displayStored(categoryName, t)}</span>
                 <span className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.2 rounded-full font-normal">
                   {itemsInCategory.length}
                 </span>
@@ -452,7 +451,9 @@ ${listText}
                       openCreateItemModal({ category: categoryName })
                     }
                     className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 w-5 h-5 rounded-full flex items-center justify-center transition"
-                    title={`הוסף פריט לקטגוריית ${categoryName}`}
+                    title={t("exchange.addToCategoryTitle", {
+                      category: displayStored(categoryName, t),
+                    })}
                   >
                     <Plus size={12} />
                   </button>
@@ -469,7 +470,9 @@ ${listText}
 
                     if (activeCategoryItems.length === 0) {
                       alert(
-                        `אין כרגע פריטים פעילים במחלקה "${categoryName}" לשיתוף! 🎉`,
+                        t("exchange.shareCategoryEmptyAlert", {
+                          category: displayStored(categoryName, t),
+                        }),
                       );
                       return;
                     }
@@ -477,14 +480,14 @@ ${listText}
                     const listText = activeCategoryItems
                       .map(
                         (item, idx) =>
-                          `${idx + 1}. ${item.title}${item.condition ? ` (${item.condition})` : ""}`,
+                          `${idx + 1}. ${item.title}${item.condition ? ` (${displayStored(item.condition, t)})` : ""}`,
                       )
                       .join("\n");
-                    const fullMessage = `🛒 *רשימת קניות - ${categoryName}*
+                    const fullMessage = `${t("exchange.shareCategoryHeader", { category: displayStored(categoryName, t) })}
 
 ${listText}
 
-*צפה והתעדכן בקבוצות שקטות*`;
+${t("exchange.shareFooter")}`;
                     window.open(
                       `https://wa.me/?text=${encodeURIComponent(fullMessage)}`,
                       "_blank",
@@ -492,9 +495,11 @@ ${listText}
                     );
                   }}
                   className="text-[10px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-lg font-bold flex items-center gap-1 transition"
-                  title={`שתף רק את מחלקת ${categoryName} בוואטסאפ`}
+                  title={t("exchange.shareCategoryTitle", {
+                    category: displayStored(categoryName, t),
+                  })}
                 >
-                  <Share2 size={11} /> שתף מחלקה
+                  <Share2 size={11} /> {t("exchange.shareCategory")}
                 </button>
               )}
             </div>
@@ -524,19 +529,20 @@ ${listText}
                           {item.condition && (
                             <span
                               className={`text-[11px] px-1.5 py-0.5 rounded ${
-                                item.condition.startsWith("מתכון:")
+                                isRecipeNote(item.condition)
                                   ? "bg-amber-100 text-amber-900 font-bold"
                                   : "bg-slate-100 text-slate-600"
                               }`}
                             >
-                              {item.condition}
+                              {displayStored(item.condition, t)}
                             </span>
                           )}
                           {isShopping &&
                             taken &&
                             (item.store || item.price != null) && (
                               <span className="text-[10px] bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded-full font-bold">
-                                🏪 {item.store || "נרכש"}
+                                🏪{" "}
+                                {item.store || t("exchange.defaultBoughtStore")}
                                 {item.price != null
                                   ? ` • ${Number(item.price).toFixed(2)} ₪`
                                   : ""}
@@ -578,31 +584,39 @@ ${listText}
                           {item.condition && (
                             <span
                               className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
-                                item.condition.startsWith("מתכון:")
+                                isRecipeNote(item.condition)
                                   ? "bg-amber-100 text-amber-900 border border-amber-200"
                                   : "bg-slate-100 text-slate-600 font-medium"
                               }`}
                             >
-                              {item.condition}
+                              {displayStored(item.condition, t)}
                             </span>
                           )}
                           {taken && (
                             <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
                               ✓{" "}
                               {item.reserved_by
-                                ? `${isShopping ? "נקנה ע״י" : "שמור עבור"} ${item.reserved_by}`
+                                ? t(
+                                    isShopping
+                                      ? "exchange.boughtBy"
+                                      : "exchange.reservedFor",
+                                    { name: item.reserved_by },
+                                  )
                                 : item.claimed_by
-                                  ? `נמסר ל-${item.claimed_by}`
+                                  ? t("exchange.claimedBy", {
+                                      name: item.claimed_by,
+                                    })
                                   : isShopping
-                                    ? "נקנה"
-                                    : "שמור"}
+                                    ? t("exchange.boughtBadge")
+                                    : t("exchange.reservedBadge")}
                             </span>
                           )}
                           {isShopping &&
                             taken &&
                             (item.store || item.price != null) && (
                               <span className="text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
-                                🏪 {item.store || "נרכש"}
+                                🏪{" "}
+                                {item.store || t("exchange.defaultBoughtStore")}
                                 {item.price != null
                                   ? ` • ${Number(item.price).toFixed(2)} ₪`
                                   : ""}
@@ -610,8 +624,12 @@ ${listText}
                             )}
                           {item.expires_at && (
                             <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full flex items-center gap-1">
-                              <Clock size={10} /> עד{" "}
-                              {formatHebrewDate(item.expires_at.split("T")[0])}
+                              <Clock size={10} />{" "}
+                              {t("exchange.untilDate", {
+                                date: formatHebrewDate(
+                                  item.expires_at.split("T")[0],
+                                ),
+                              })}
                             </span>
                           )}
                         </div>
@@ -622,7 +640,7 @@ ${listText}
                               type="button"
                               onClick={() => openEditItemModal(item)}
                               className="p-1 hover:text-indigo-600 transition"
-                              title="ערוך פריט"
+                              title={t("exchange.editTitle")}
                             >
                               <Edit2 size={14} />
                             </button>
@@ -632,7 +650,7 @@ ${listText}
                                 handleDeleteItem("exchange_items", item.id)
                               }
                               className="p-1 hover:text-rose-600 transition"
-                              title="מחק פריט"
+                              title={t("exchange.deleteTitle")}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -659,7 +677,7 @@ ${listText}
 
                       <div className="flex justify-between items-center pt-2 border-t border-slate-100">
                         <span className="text-[11px] text-slate-400">
-                          פורסם ע״י {item.owner_name}
+                          {t("exchange.postedBy", { author: item.owner_name })}
                         </span>
 
                         {renderActionButton(item, taken)}
@@ -682,7 +700,9 @@ ${listText}
           >
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-bold text-base text-slate-800">
-                🛒 סימון רכישה: {purchasingItem.title}
+                {t("exchange.purchaseModalTitle", {
+                  title: purchasingItem.title,
+                })}
               </h3>
               <button
                 type="button"
@@ -696,7 +716,7 @@ ${listText}
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
-                  איפה נקנה?
+                  {t("exchange.whereBought")}
                 </label>
                 <select
                   value={purchaseStore}
@@ -716,7 +736,7 @@ ${listText}
                     </option>
                   ))}
                   <option value="__ADD_NEW__">
-                    ➕ הוסף סופר / חנות חדשה...
+                    {t("exchange.addNewStoreOption")}
                   </option>
                 </select>
 
@@ -724,7 +744,7 @@ ${listText}
                   <div className="flex gap-1.5 mt-2">
                     <input
                       type="text"
-                      placeholder="שם החנות החדשה..."
+                      placeholder={t("exchange.newStorePlaceholder")}
                       value={newStoreInput}
                       onChange={(e) => setNewStoreInput(e.target.value)}
                       className="flex-1 border border-slate-300 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
@@ -735,12 +755,12 @@ ${listText}
 
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
-                  מחיר (בש״ח - אופציונלי)
+                  {t("exchange.priceLabel")}
                 </label>
                 <input
                   type="number"
                   step="0.01"
-                  placeholder="למשל: 14.90"
+                  placeholder={t("exchange.pricePlaceholder")}
                   value={purchasePrice}
                   onChange={(e) => setPurchasePrice(e.target.value)}
                   className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
@@ -754,14 +774,14 @@ ${listText}
                 onClick={() => handleConfirmPurchase(false)}
                 className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-3 py-2 rounded-xl font-bold flex-1"
               >
-                סמן כנקנה מהיר
+                {t("exchange.quickBought")}
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmPurchase(true)}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-4 py-2 rounded-xl font-bold flex-1 shadow-sm"
               >
-                שמור וסמן שקניתי ✅
+                {t("exchange.saveBought")}
               </button>
             </div>
           </div>

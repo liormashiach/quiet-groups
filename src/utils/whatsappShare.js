@@ -5,6 +5,7 @@ export function shareToWhatsApp({
   groupCode = "",
   tab = "",
   itemId = "",
+  t,
 }) {
   // בניית הקישור הישיר (Deep Link) לאפליקציה
   const baseUrl = window.location.origin;
@@ -15,42 +16,16 @@ export function shareToWhatsApp({
 
   const deepLink = `${baseUrl}/?${params.toString()}`;
 
-  // התאמת כותרת וקריאה לפעולה לפי סוג הפריט
-  const templates = {
-    poll: {
-      header: "📊 *סקר חדש מחכה להצבעה!*",
-      cta: "להצבעה מהירה לחצו כאן:",
-    },
-    collection: {
-      header: "💳 *נפתחה גבייה חדשה בקבוצה*",
-      cta: "לצפייה בפרטים ועדכון תשלום:",
-    },
-    announcement: {
-      header: "📢 *עדכון חשוב בקבוצה*",
-      cta: "לצפייה בהודעה המלאה:",
-    },
-    event: {
-      header: "📅 *אירוע חדש ביומן*",
-      cta: "לאישור הגעה ופרטים נוספים:",
-    },
-    task: {
-      header: "✅ *משימה חדשה לטיפול*",
-      cta: "לצפייה במשימה:",
-    },
-  };
-
-  const selected = templates[type] || {
-    header: "🔔 *עדכון חדש בקבוצה*",
-    cta: "לכניסה לאפליקציה:",
-  };
+  const known = ["poll", "collection", "announcement", "event", "task"];
+  const key = known.includes(type) ? type : "default";
 
   // הרכבת נוסח ההודעה
   const lines = [
-    selected.header,
+    t(`share.${key}Header`),
     `*${title}*`,
     details ? details : null,
     "",
-    selected.cta,
+    t(`share.${key}Cta`),
     deepLink,
   ].filter((line) => line !== null);
 

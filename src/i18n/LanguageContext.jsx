@@ -13,6 +13,7 @@ export function LanguageProvider({ children }) {
   });
 
   const isRTL = lang === "he";
+  const locale = lang === "en" ? "en-US" : "he-IL";
 
   useEffect(() => {
     try {
@@ -48,7 +49,9 @@ export function LanguageProvider({ children }) {
   }
 
   return (
-    <LanguageContext.Provider value={{ lang, setLang, toggleLang, isRTL, t }}>
+    <LanguageContext.Provider
+      value={{ lang, setLang, toggleLang, isRTL, locale, t }}
+    >
       {children}
     </LanguageContext.Provider>
   );

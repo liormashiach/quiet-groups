@@ -12,3 +12,13 @@ export function addDaysIso(isoDate, days) {
   d.setDate(d.getDate() + days);
   return toLocalIso(d);
 }
+
+// events.date_str is in the language of whoever created the event, so the text
+// is rebuilt from the real dates whenever they exist
+export function formatEventDate(ev, formatDate) {
+  if (!ev.event_date) return ev.date_str || "";
+  if (ev.end_date && ev.end_date > ev.event_date) {
+    return `${formatDate(ev.event_date)} – ${formatDate(ev.end_date)}`;
+  }
+  return formatDate(ev.event_date, ev.event_time);
+}

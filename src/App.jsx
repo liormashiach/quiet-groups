@@ -47,7 +47,14 @@ import ContactsView from "./components/ContactsView";
 import MaintenanceView from "./components/MaintenanceView";
 import { shareToWhatsApp } from "./utils/whatsappShare";
 import { buildIcsContent, getGoogleCalendarUrl } from "./utils/calendar";
-import { toLocalIso } from "./utils/date";
+import { formatEventDate, toLocalIso } from "./utils/date";
+import {
+  LOCATION_TBD,
+  SUPPLIES_CATEGORY,
+  displayStored,
+  recipeNote,
+  toStored,
+} from "./utils/storedText";
 import { DEFAULT_ROLE_BADGE, buildMemberLabel } from "./utils/memberLabel";
 import { sendNotifications } from "./utils/notify";
 import { isSamePerson, isTaskMine, upsertRow } from "./utils/people";
@@ -247,7 +254,7 @@ const GROUP_TYPE_EMOJI = {
  */
 
 function AppContent() {
-  const { lang, toggleLang, isRTL, t } = useLanguage();
+  const { lang, toggleLang, isRTL, locale, t } = useLanguage();
 
   // --- Auth & Profile State ---
   const [session, setSession] = useState(null);
@@ -829,7 +836,7 @@ function AppContent() {
         .update(payload)
         .eq("id", editingAsset.id);
       if (error) {
-        alert("שגיאה בשמירת הנכס: " + error.message);
+        alert(t("errors.save", { error: error.message }));
         return;
       }
       setAssets((prev) =>
@@ -843,7 +850,7 @@ function AppContent() {
         .single();
 
       if (error) {
-        alert("שגיאה בשמירת הנכס: " + error.message);
+        alert(t("errors.save", { error: error.message }));
         return;
       }
       if (data) {
@@ -854,7 +861,7 @@ function AppContent() {
   }
 
   async function handleDeleteAsset(id) {
-    if (!window.confirm("למחוק את הנכס הזה מהמעקב?")) return;
+    if (!window.confirm(t("confirm.deleteAsset"))) return;
     setAssets((prev) => prev.filter((a) => a.id !== id));
     await supabase.from("assets").delete().eq("id", id);
   }
@@ -875,7 +882,7 @@ function AppContent() {
         prev.map((item) => (item.id === asset.id ? data : item)),
       );
     } else {
-      alert("לא ניתן היה לעדכן את תאריך הטיפול. בדוק הרשאות ב-Supabase.");
+      alert(t("errors.update"));
     }
   }
 
@@ -893,8 +900,8 @@ function AppContent() {
       end_date: targetDate,
       event_time: "19:00",
       date_str: formatHebrewDate(targetDate, "19:00"),
-      description: `נוצר אוטומטית מתוך סקר קבוצתי: "${poll.question}"`,
-      location: "ייקבע בהמשך",
+      description: t("messages.fromPoll", { question: poll.question }),
+      location: LOCATION_TBD,
       checklist: [],
       organizer: currentUser,
       rsvps: { going: [], maybe: [], declined: [] },
@@ -911,11 +918,11 @@ function AppContent() {
       setEvents((prev) => [...prev.filter((ev) => ev.id !== data.id), data]);
       await saveRsvp(data, "going");
       alert(
-        `הסקר הומר בהצלחה לאירוע ביומן לתאריך ${formatHebrewDate(targetDate)}! 🎉`,
+        t("messages.pollConverted", { date: formatHebrewDate(targetDate) }),
       );
       setActiveTab("events");
     } else {
-      alert("שגיאה בהמרת סקר לאירוע: " + (error?.message || ""));
+      alert(t("errors.convertPoll", { error: error?.message || "" }));
     }
   }
 
@@ -1020,9 +1027,9 @@ function AppContent() {
       password: newPasswordInput,
     });
     if (error) {
-      alert("שגיאה בעדכון הסיסמה: " + error.message);
+      alert(t("errors.password", { error: error.message }));
     } else {
-      alert("הסיסמה עודכנה בהצלחה!");
+      alert(t("messages.passwordUpdated"));
       setNewPasswordInput("");
       setShowResetPasswordModal(false);
     }
@@ -1244,8 +1251,9 @@ function AppContent() {
   }
 
   async function removeMemberFromGroup(memberRow) {
-    const memberName = memberRow.profiles?.display_name || "המשתמש";
-    if (!window.confirm(`להסיר את ${memberName} מהקבוצה?`)) return;
+    const memberName = memberRow.profiles?.display_name || t("common.user");
+    if (!window.confirm(t("confirm.removeMember", { name: memberName })))
+      return;
 
     setGroupMembersList((prev) => prev.filter((m) => m.id !== memberRow.id));
     await supabase.from("group_members").delete().eq("id", memberRow.id);
@@ -1263,7 +1271,7 @@ function AppContent() {
     );
 
     if (rpcErr || !groupId) {
-      setJoinError("קוד קבוצה לא נמצא. בדוק שהקלדת נכון.");
+      setJoinError(t("errors.joinCode"));
       return;
     }
 
@@ -1286,7 +1294,11 @@ function AppContent() {
   function shareInviteWhatsApp() {
     if (!activeGroup?.invite_code) return;
     const inviteUrl = `${window.location.origin}/?join=${activeGroup.invite_code}`;
-    const text = `היי! מוזמנים להצטרף לקבוצה השקטה שלנו "${activeGroup.name}" (בלי חפירות ובלי חשיפת טלפון).\nקוד הצטרפות: ${activeGroup.invite_code}\nאו בלחיצה ישירה: ${inviteUrl}`;
+    const text = t("messages.invite", {
+      group: activeGroup.name,
+      code: activeGroup.invite_code,
+      url: inviteUrl,
+    });
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
       "_blank",
@@ -1733,7 +1745,7 @@ function AppContent() {
 
   async function sendCollectionReminder(col, unpaidUnits) {
     if (!unpaidUnits || unpaidUnits.length === 0) {
-      alert("כולם כבר שילמו! 🎉");
+      alert(t("messages.everyonePaid"));
       return;
     }
 
@@ -1745,15 +1757,12 @@ function AppContent() {
         { tab: "collections" },
       );
     }
-    alert(
-      `נשלחה תזכורת שקטה ל-${sentCount} חברים המשויכים ליחידות שטרם שילמו.`,
-    );
+    alert(t("messages.paymentReminderSent", { count: sentCount }));
   }
 
   function formatHebrewDate(dateStr, timeStr) {
     if (!dateStr) return "";
     const d = new Date(dateStr + "T00:00:00");
-    const locale = lang === "en" ? "en-US" : "he-IL";
     const formatted = d.toLocaleDateString(locale, {
       weekday: "short",
       day: "numeric",
@@ -1843,12 +1852,12 @@ function AppContent() {
         .select();
 
       if (error) {
-        alert("שגיאה בעדכון הקבוצה: " + error.message);
+        alert(t("errors.save", { error: error.message }));
         return;
       }
 
       if (!data || data.length === 0) {
-        alert("אזהרה: הפעולה הצליחה אך לא נמצאה שורה לעדכון ב-DB.");
+        alert(t("errors.update"));
         return;
       }
 
@@ -1878,7 +1887,7 @@ function AppContent() {
       );
 
       if (createErr) {
-        alert("שגיאה ביצירת קבוצה: " + createErr.message);
+        alert(t("errors.save", { error: createErr.message }));
         return;
       }
 
@@ -1898,7 +1907,7 @@ function AppContent() {
   async function handleDeleteGroup() {
     if (
       !activeGroup ||
-      !window.confirm(`למחוק את הקבוצה "${activeGroup.name}"?`)
+      !window.confirm(t("confirm.deleteGroup", { name: activeGroup.name }))
     )
       return;
     const deletedId = activeGroup.id;
@@ -1907,7 +1916,7 @@ function AppContent() {
       .delete()
       .eq("id", deletedId);
     if (error) {
-      alert("שגיאה במחיקת הקבוצה: " + error.message);
+      alert(t("errors.delete", { error: error.message }));
       return;
     }
     const remaining = groups.filter((g) => g.id !== deletedId);
@@ -1929,7 +1938,7 @@ function AppContent() {
 
     if (overrideDateOrData && typeof overrideDateOrData === "object") {
       initialTitle = overrideDateOrData.title || "";
-      initialCategory = overrideDateOrData.category || "";
+      initialCategory = displayStored(overrideDateOrData.category, t);
     } else if (typeof overrideDateOrData === "string") {
       overrideDate = overrideDateOrData;
     }
@@ -1941,8 +1950,8 @@ function AppContent() {
     setFormEventTime("10:00");
     setPollOptionsText(
       activeGroup?.type === "family"
-        ? "שניצל ופירה\nפסטה בולונז\nהזמנה מבחוץ"
-        : "אפשרות ראשונה\nאפשרות שנייה",
+        ? t("itemModal.familyPollDefaults")
+        : t("itemModal.pollDefaults"),
     );
     setNewChecklistInput("");
 
@@ -1953,7 +1962,11 @@ function AppContent() {
       setFormEndDate(defaultDate);
       setFormExpiresAt(defaultDate);
       setFormChecklist([
-        { id: Date.now(), item: "כיבוד / ציוד ראשוני", assignedTo: null },
+        {
+          id: Date.now(),
+          item: t("itemModal.checklistDefault"),
+          assignedTo: null,
+        },
       ]);
     } else if (activeTab === "announcements" || activeTab === "polls") {
       setFormCategory(initialCategory || "");
@@ -1994,7 +2007,7 @@ function AppContent() {
       group_id: activeGroup.id,
       title: item.title,
       category: item.category || "כללי",
-      condition: item.recipeTitle ? `מתכון: ${item.recipeTitle}` : "ערכת קניות",
+      condition: item.recipeTitle ? recipeNote(item.recipeTitle) : "ערכת קניות",
       owner_name: currentUser,
       status: "AVAILABLE",
       emoji: labels.exchangeEmoji,
@@ -2012,9 +2025,9 @@ function AppContent() {
         ...data,
         ...prev.filter((item) => !addedIds.has(item.id)),
       ]);
-      alert(`נוספו בהצלחה ${data.length} פריטים לרשימת הקניות! 🛒`);
+      alert(t("messages.bundleAdded", { count: data.length }));
     } else if (error) {
-      alert("שגיאה בהוספת פריטי הערכה: " + error.message);
+      alert(t("errors.save", { error: error.message }));
     }
   }
 
@@ -2028,19 +2041,19 @@ function AppContent() {
     setFormEndDate(item.end_date || item.event_date || "");
 
     if (activeTab === "announcements") {
-      setFormCategory(item.role || "");
+      setFormCategory(displayStored(item.role, t));
       setFormDesc(item.content || "");
     } else if (activeTab === "exchange" || activeTab === "supplies") {
-      setFormCategory(item.category || "");
-      setFormDesc(item.condition || "");
+      setFormCategory(displayStored(item.category, t));
+      setFormDesc(displayStored(item.condition, t));
     } else if (activeTab === "events") {
       setFormCategory(item.event_date || "");
       setFormEventTime(item.event_time || "10:00");
       setFormDesc(item.description || "");
-      setFormExtra(item.location || "");
+      setFormExtra(displayStored(item.location, t));
       setFormChecklist(item.checklist || []);
     } else if (activeTab === "recommendations") {
-      setFormCategory(item.category || "");
+      setFormCategory(displayStored(item.category, t));
       setFormDesc(item.description || "");
       setFormExtra(item.location_or_phone || "");
     } else if (activeTab === "polls") {
@@ -2048,7 +2061,7 @@ function AppContent() {
         (item.options || []).map(getPollOptionText).join("\n"),
       );
     } else if (activeTab === "contacts") {
-      setFormCategory(item.role || "");
+      setFormCategory(displayStored(item.role, t));
       setFormExtra(item.phone || "");
       setFormDesc(item.note || "");
     } else if (activeTab === "collections") {
@@ -2091,7 +2104,7 @@ function AppContent() {
       if (activeTab === "announcements") {
         const payload = {
           title: formTitle,
-          role: formCategory || "מנהל הקבוצה",
+          role: toStored(formCategory, t) || "מנהל הקבוצה",
           content: formDesc,
           expires_at: expiresIso,
         };
@@ -2128,7 +2141,7 @@ function AppContent() {
       } else if (activeTab === "exchange" || activeTab === "supplies") {
         const isSuppliesTab = activeTab === "supplies";
         const defaultCat = isSuppliesTab
-          ? "הצטיידות גן"
+          ? SUPPLIES_CATEGORY
           : activeGroup.type === "family"
             ? "סופר"
             : "כללי";
@@ -2140,8 +2153,10 @@ function AppContent() {
         const payload = {
           title: formTitle,
           // The supplies tab is defined by this category, so it can't vary
-          category: isSuppliesTab ? defaultCat : formCategory || defaultCat,
-          condition: defaultDesc,
+          category: isSuppliesTab
+            ? defaultCat
+            : toStored(formCategory, t) || defaultCat,
+          condition: toStored(defaultDesc, t),
           expires_at: expiresIso,
         };
         if (editingItem) {
@@ -2192,7 +2207,7 @@ function AppContent() {
           event_time: isMultiDay ? "" : formEventTime,
           date_str: readableDate,
           description: formDesc,
-          location: formExtra || "ייקבע בהמשך",
+          location: toStored(formExtra, t) || LOCATION_TBD,
           checklist: formChecklist,
           expires_at: chosenEndDate,
         };
@@ -2239,7 +2254,7 @@ function AppContent() {
       } else if (activeTab === "recommendations") {
         const payload = {
           title: formTitle,
-          category: formCategory || "מומלץ",
+          category: toStored(formCategory, t) || "מומלץ",
           description: formDesc,
           location_or_phone: formExtra,
           expires_at: expiresIso,
@@ -2442,7 +2457,7 @@ function AppContent() {
       } else if (activeTab === "contacts") {
         const payload = {
           name: formTitle.trim(),
-          role: formCategory.trim() || "איש קשר",
+          role: toStored(formCategory, t) || "איש קשר",
           phone: formExtra.trim(),
           note: formDesc.trim(),
         };
@@ -2455,7 +2470,7 @@ function AppContent() {
             .single();
 
           if (error) {
-            alert("שגיאה בעדכון איש קשר: " + error.message);
+            alert(t("errors.save", { error: error.message }));
             return;
           }
           if (data) {
@@ -2472,7 +2487,7 @@ function AppContent() {
             .single();
 
           if (error) {
-            alert("שגיאה בשמירת איש קשר: " + error.message);
+            alert(t("errors.save", { error: error.message }));
             return;
           }
           if (data) {
@@ -2505,7 +2520,7 @@ function AppContent() {
     } catch (err) {
       console.error("שגיאה בשמירת הפריט:", err);
       // The modal stays open so nothing the user typed is lost
-      alert("שגיאה בשמירת הפריט: " + err.message);
+      alert(t("errors.save", { error: err.message }));
     } finally {
       savingLockRef.current = false;
       setIsSaving(false);
@@ -2513,7 +2528,7 @@ function AppContent() {
   }
 
   async function handleDeleteItem(table, id) {
-    if (!window.confirm("למחוק את הפריט הזה?")) return;
+    if (!window.confirm(t("confirm.deleteItem"))) return;
     if (table === "announcements")
       setAnnouncements((prev) => prev.filter((a) => a.id !== id));
     if (table === "exchange_items")
@@ -2529,7 +2544,7 @@ function AppContent() {
       setContacts((prev) => prev.filter((c) => c.id !== id));
     const { error } = await supabase.from(table).delete().eq("id", id);
     if (error) {
-      alert("שגיאה במחיקת הפריט: " + error.message);
+      alert(t("errors.delete", { error: error.message }));
       fetchGroupData(activeGroupIdRef.current); // restore the removed row
     }
   }
@@ -2590,7 +2605,7 @@ function AppContent() {
       .single();
 
     if (error) {
-      alert("שגיאה בשמירת ההצבעה: " + error.message);
+      alert(t("errors.save", { error: error.message }));
     } else if (activeGroupIdRef.current === poll.group_id) {
       setPollVotes((prev) => upsertRow(prev, data));
     }
@@ -2622,7 +2637,7 @@ function AppContent() {
   async function handleRsvp(ev, status) {
     if (!currentUser || !myUserId || !ev?.id) return;
     const error = await saveRsvp(ev, status);
-    if (error) alert("שגיאה בשמירת אישור ההגעה: " + error.message);
+    if (error) alert(t("errors.save", { error: error.message }));
   }
 
   async function toggleChecklistItem(event, itemId) {
@@ -2669,16 +2684,16 @@ function AppContent() {
       .filter((r) => r.event_id === ev.id && r.status === "going")
       .map((r) => r.user_id);
     if (goingIds.length === 0) {
-      alert("אין עדיין משתתפים שאישרו הגעה לאירוע זה.");
+      alert(t("messages.nobodyGoing"));
       return;
     }
 
     const sentCount = await notifyMembers(
       goingIds,
-      `🔔 תזכורת לקראת האירוע "${ev.title}" שמתקיים ב-${ev.date_str || ev.event_date}`,
+      `🔔 תזכורת לקראת האירוע "${ev.title}" שמתקיים ב-${formatEventDate(ev, formatHebrewDate)}`,
       { tab: "events" },
     );
-    alert(`נשלחה תזכורת שקטה ל-${sentCount} משתתפים שאישרו הגעה.`);
+    alert(t("messages.eventReminderSent", { count: sentCount }));
   }
 
   if (authLoading) {
@@ -2881,10 +2896,10 @@ function AppContent() {
   const isShoppingMode = isSuppliesActiveTab || activeGroup?.type === "family";
 
   const exchangeOnlyItems = exchangeItems.filter(
-    (item) => (item.category || "").trim() !== "הצטיידות גן",
+    (item) => (item.category || "").trim() !== SUPPLIES_CATEGORY,
   );
   const suppliesOnlyItems = exchangeItems.filter(
-    (item) => (item.category || "").trim() === "הצטיידות גן",
+    (item) => (item.category || "").trim() === SUPPLIES_CATEGORY,
   );
 
   return (
@@ -2970,7 +2985,7 @@ function AppContent() {
                               </p>
                               <span className="text-[10px] text-slate-400">
                                 {new Date(n.created_at).toLocaleTimeString(
-                                  lang === "en" ? "en-US" : "he-IL",
+                                  locale,
                                   { hour: "2-digit", minute: "2-digit" },
                                 )}
                               </span>
@@ -3059,14 +3074,14 @@ function AppContent() {
                         <button
                           onClick={openEditGroupModal}
                           className="p-1 hover:bg-indigo-500 rounded-lg"
-                          title="עריכת קבוצה"
+                          title={t("groupModal.editTitle")}
                         >
                           <Settings2 size={13} />
                         </button>
                         <button
                           onClick={handleDeleteGroup}
                           className="p-1 hover:bg-rose-500/80 rounded-lg"
-                          title="מחיקת קבוצה"
+                          title={t("groupModal.deleteTitle")}
                         >
                           <Trash2 size={13} />
                         </button>
@@ -3228,7 +3243,7 @@ function AppContent() {
               <PushPrompt />
               {!activeGroupEnabledTabs.includes(activeTab) ? (
                 <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
-                  מעביר ללשונית פעילה...
+                  {t("groupModal.switchingTab")}
                 </div>
               ) : (
                 <>
@@ -3238,7 +3253,8 @@ function AppContent() {
                         {activeTab === "announcements" &&
                           labels.announcementsTitle}
                         {activeTab === "exchange" && labels.exchangeTitle}
-                        {activeTab === "supplies" && "🛒 קניות והצטיידות צוות"}
+                        {activeTab === "supplies" &&
+                          t("groupModal.suppliesTitle")}
                         {activeTab === "events" && labels.eventsTitle}
                         {activeTab === "recommendations" &&
                           labels.recommendationsTitle}
@@ -3346,7 +3362,7 @@ function AppContent() {
                       groupCode={activeGroup?.invite_code}
                       formatHebrewDate={formatHebrewDate}
                       openCreateItemModal={() =>
-                        openCreateItemModal({ category: "הצטיידות גן" })
+                        openCreateItemModal({ category: SUPPLIES_CATEGORY })
                       }
                       openEditItemModal={openEditItemModal}
                       handleDeleteItem={handleDeleteItem}
@@ -3355,8 +3371,8 @@ function AppContent() {
                       }
                       labels={{
                         ...labels,
-                        exchangeActionBtn: "נרכש ✅",
-                        exchangeUndoBtn: "החזר לרשימה",
+                        purchaseActionBtn: t("exchange.actionPurchased"),
+                        exchangeUndoBtn: t("exchange.undoShopping"),
                       }}
                       onAddBatchItems={handleAddBatchExchangeItems}
                       mode="shopping"
@@ -3469,6 +3485,7 @@ function AppContent() {
                       displayName={profile?.display_name}
                       groupMembersList={groupMembersList}
                       events={events}
+                      formatHebrewDate={formatHebrewDate}
                     />
                   )}
 
@@ -3521,6 +3538,7 @@ function AppContent() {
                 onClick={() => {
                   shareToWhatsApp({
                     ...sharePrompt,
+                    t,
                     groupCode: activeGroup?.invite_code || "",
                   });
                   setSharePrompt(null);
@@ -3594,7 +3612,7 @@ function AppContent() {
                 </button>
               </div>
               <p className="text-[11px] text-slate-500">
-                🔒 פרטיות נשמרת: מספרי הטלפון וכתובות המייל של החברים מוסתרים.
+                {t("groupModal.privacy")}
               </p>
 
               {isGroupAdmin && unitData.enabled && (
@@ -3614,17 +3632,18 @@ function AppContent() {
 
               {loadingMembers ? (
                 <div className="py-6 text-center text-xs text-slate-400">
-                  טוען רשימת חברים...
+                  {t("groupModal.loadingMembers")}
                 </div>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {groupMembersList.map((m) => {
-                    const mName = m.profiles?.display_name || "חבר קבוצה";
+                    const mName =
+                      m.profiles?.display_name || t("stored.groupMember");
                     const mUnit = m.unit_key
                       ? `${t("units.unitPrefix")} ${m.unit_key}`
                       : "";
                     const mRel = m.member_relation
-                      ? `(${m.member_relation})`
+                      ? `(${displayStored(m.member_relation, t)})`
                       : "";
                     const isSelf = m.user_id === session?.user?.id;
 
@@ -3817,16 +3836,16 @@ function AppContent() {
               className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl"
             >
               <h3 className="font-bold text-slate-800 text-lg">
-                🔐 הגדרת סיסמה חדשה
+                {t("passwordModal.title")}
               </h3>
               <p className="text-xs text-slate-500">
-                הזן סיסמה חדשה לחשבון שלך (לפחות 6 תווים):
+                {t("passwordModal.body")}
               </p>
               <input
                 type="password"
                 required
                 minLength={6}
-                placeholder="סיסמה חדשה"
+                placeholder={t("passwordModal.placeholder")}
                 value={newPasswordInput}
                 onChange={(e) => setNewPasswordInput(e.target.value)}
                 className="w-full border p-2.5 rounded-xl text-sm"
@@ -3835,7 +3854,7 @@ function AppContent() {
                 type="submit"
                 className="w-full bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-bold"
               >
-                עדכן סיסמה והיכנס
+                {t("passwordModal.submit")}
               </button>
             </form>
           </div>
@@ -3849,8 +3868,8 @@ function AppContent() {
               className="bg-white w-full max-w-sm p-5 rounded-2xl space-y-3 shadow-xl"
             >
               <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-                <KeyRound size={20} className="text-emerald-600" /> הצטרפות
-                לקבוצה קיימת
+                <KeyRound size={20} className="text-emerald-600" />{" "}
+                {t("groupModal.joinTitle")}
               </h3>
               {joinError && (
                 <div className="bg-rose-50 text-rose-700 text-xs p-2.5 rounded-xl border border-rose-200">
@@ -3896,7 +3915,9 @@ function AppContent() {
             >
               <div className="flex justify-between items-center border-b pb-2">
                 <h3 className="font-bold text-slate-800 text-base">
-                  {editingAsset ? "עריכת נכס / מכשיר" : "הוספת נכס חדש למעקב"}
+                  {editingAsset
+                    ? t("assetModal.editTitle")
+                    : t("assetModal.newTitle")}
                 </h3>
                 <button
                   type="button"
@@ -3909,12 +3930,12 @@ function AppContent() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  שם הנכס / מכשיר
+                  {t("assetModal.name")}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="למשל: מזגן סלון / נינג'ה גריל / דוד שמש"
+                  placeholder={t("assetModal.namePlaceholder")}
                   value={formAssetName}
                   onChange={(e) => setFormAssetName(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
@@ -3923,25 +3944,35 @@ function AppContent() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  קטגוריה
+                  {t("assetModal.category")}
                 </label>
                 <select
                   value={formAssetCategory}
                   onChange={(e) => setFormAssetCategory(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm bg-white mt-1"
                 >
-                  <option value="מוצרי חשמל">⚡ מוצרי חשמל</option>
-                  <option value="רכב ותחבורה">🚗 רכב ותחבורה</option>
-                  <option value="תשתיות הבית">🏠 תשתיות הבית</option>
-                  <option value="ביטוחים ואחריות">🛡️ ביטוחים ואחריות</option>
-                  <option value="בריאות וגוף-נפש">🩺 בריאות וגוף-נפש</option>
+                  <option value="מוצרי חשמל">
+                    ⚡ {displayStored("מוצרי חשמל", t)}
+                  </option>
+                  <option value="רכב ותחבורה">
+                    🚗 {displayStored("רכב ותחבורה", t)}
+                  </option>
+                  <option value="תשתיות הבית">
+                    🏠 {displayStored("תשתיות הבית", t)}
+                  </option>
+                  <option value="ביטוחים ואחריות">
+                    🛡️ {displayStored("ביטוחים ואחריות", t)}
+                  </option>
+                  <option value="בריאות וגוף-נפש">
+                    🩺 {displayStored("בריאות וגוף-נפש", t)}
+                  </option>
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-bold text-slate-600">
-                    תדירות טיפול (בימים)
+                    {t("assetModal.interval")}
                   </label>
                   <input
                     type="number"
@@ -3954,7 +3985,7 @@ function AppContent() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600">
-                    טיפול אחרון
+                    {t("assetModal.lastService")}
                   </label>
                   <input
                     type="date"
@@ -3967,10 +3998,10 @@ function AppContent() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  הערות / דגם / איש קשר
+                  {t("assetModal.notes")}
                 </label>
                 <textarea
-                  placeholder="למשל: דגם DG551, פילטר להחלפה כל חצי שנה..."
+                  placeholder={t("assetModal.notesPlaceholder")}
                   value={formAssetNotes}
                   onChange={(e) => setFormAssetNotes(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
@@ -4006,18 +4037,18 @@ function AppContent() {
             >
               <h3 className="font-bold text-slate-800 text-lg">
                 {editingItem
-                  ? "עריכת פריט"
+                  ? t("itemModal.edit")
                   : activeTab === "polls"
                     ? activeGroup?.type === "family"
-                      ? "בקשה / הצבעה חדשה בבית"
-                      : "יצירת סקר חדש"
+                      ? t("itemModal.newFamilyPoll")
+                      : t("itemModal.newPoll")
                     : activeTab === "events"
-                      ? "אירוע חדש ביומן"
+                      ? t("itemModal.newEvent")
                       : activeTab === "collections"
-                        ? "בקשת גבייה חדשה"
+                        ? t("itemModal.newCollection")
                         : activeTab === "supplies"
-                          ? "פריט הצטיידות חדש"
-                          : "הוספת פריט חדש"}
+                          ? t("itemModal.newSupply")
+                          : t("itemModal.newItem")}
               </h3>
 
               <div className="relative">
@@ -4030,14 +4061,14 @@ function AppContent() {
                       : activeTab === "exchange"
                         ? labels.exchangeItemPlaceholder
                         : activeTab === "supplies"
-                          ? "מה צריך לקנות לגן? (למשל: מגבונים, כוסות חד״פ)"
+                          ? t("itemModal.supplyPlaceholder")
                           : activeTab === "collections"
-                            ? "מטרת הגבייה (למשל: מתנת סוף שנה לגננת)"
+                            ? t("itemModal.collectionPlaceholder")
                             : activeTab === "contacts"
-                              ? "שם איש הקשר"
+                              ? t("itemModal.contactPlaceholder")
                               : activeTab === "events"
-                                ? "שם האירוע / הטיול"
-                                : "כותרת"
+                                ? t("itemModal.eventPlaceholder")
+                                : t("itemModal.titlePlaceholder")
                   }
                   value={formTitle}
                   onChange={(e) => {
@@ -4072,8 +4103,10 @@ function AppContent() {
                           {prod.name}
                         </span>
                         <span className="text-[11px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-md shrink-0">
-                          החל מ-{prod.cheapestPrice.toFixed(2)} ₪ (
-                          {prod.cheapestChain})
+                          {t("itemModal.priceFrom", {
+                            price: prod.cheapestPrice.toFixed(2),
+                            store: prod.cheapestChain,
+                          })}
                         </span>
                       </button>
                     ))}
@@ -4085,7 +4118,7 @@ function AppContent() {
                 <>
                   <div>
                     <label className="text-xs font-bold text-slate-600">
-                      סכום לגבייה ממשתתף (בש״ח)
+                      {t("itemModal.amount")}
                     </label>
                     <input
                       type="number"
@@ -4099,7 +4132,7 @@ function AppContent() {
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-600">
-                      קישור לקבוצת Bit או PayBox (אופציונלי)
+                      {t("itemModal.paymentLink")}
                     </label>
                     <input
                       type="text"
@@ -4112,7 +4145,7 @@ function AppContent() {
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-600">
-                      תאריך יעד לתשלום (אופציונלי)
+                      {t("itemModal.dueDate")}
                     </label>
                     <input
                       type="date"
@@ -4127,11 +4160,10 @@ function AppContent() {
                       <label className="flex items-center justify-between gap-2 cursor-pointer">
                         <div className="space-y-0.5">
                           <span className="text-xs font-bold text-indigo-950 block">
-                            סדרה חודשית מחזורית (למשל שכר לימוד / חוגים)
+                            {t("itemModal.recurring")}
                           </span>
                           <span className="text-[11px] text-indigo-700 block">
-                            יוצר אוטומטית תשלום חודשי לכל חודש מתאריך היעד
-                            הראשון
+                            {t("itemModal.recurringHint")}
                           </span>
                         </div>
                         <input
@@ -4148,7 +4180,7 @@ function AppContent() {
                         <div className="space-y-2 pt-1 border-t border-indigo-200/80">
                           <div className="flex items-center justify-between gap-2">
                             <label className="text-xs font-bold text-slate-700">
-                              מספר חודשים בסדרה:
+                              {t("itemModal.monthsCount")}
                             </label>
                             <input
                               type="number"
@@ -4164,9 +4196,9 @@ function AppContent() {
 
                           <div className="flex gap-1.5 flex-wrap">
                             {[
-                              { label: "שנת גן (10 חודשים)", months: 10 },
-                              { label: "חצי שנה (6 חודשים)", months: 6 },
-                              { label: "רבעון (3 חודשים)", months: 3 },
+                              { label: t("itemModal.months10"), months: 10 },
+                              { label: t("itemModal.months6"), months: 6 },
+                              { label: t("itemModal.months3"), months: 3 },
                             ].map((preset) => (
                               <button
                                 key={preset.months}
@@ -4187,7 +4219,7 @@ function AppContent() {
 
                           <div className="space-y-1.5 pt-1">
                             <span className="text-xs font-bold text-slate-700 block">
-                              יום חיוב קבוע בחודש:
+                              {t("itemModal.billingDay")}
                             </span>
                             <div className="flex gap-1.5 flex-wrap">
                               {[1, 10, 15].map((day) => (
@@ -4203,7 +4235,7 @@ function AppContent() {
                                       : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
                                   }`}
                                 >
-                                  {day} לחודש
+                                  {t("itemModal.dayOfMonth", { day })}
                                 </button>
                               ))}
                             </div>
@@ -4216,7 +4248,7 @@ function AppContent() {
               ) : activeTab === "polls" ? (
                 <div>
                   <label className="text-xs font-bold text-slate-600">
-                    אפשרויות לבחירה (כל אפשרות בשורה נפרדת):
+                    {t("itemModal.pollOptions")}
                   </label>
                   <textarea
                     required
@@ -4231,7 +4263,7 @@ function AppContent() {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[11px] font-bold text-slate-600">
-                        תאריך התחלה
+                        {t("itemModal.startDate")}
                       </label>
                       <input
                         type="date"
@@ -4250,7 +4282,7 @@ function AppContent() {
                     </div>
                     <div>
                       <label className="text-[11px] font-bold text-slate-600">
-                        תאריך סיום
+                        {t("itemModal.endDate")}
                       </label>
                       <input
                         type="date"
@@ -4268,7 +4300,7 @@ function AppContent() {
                   {(!formEndDate || formEndDate === formCategory) && (
                     <div>
                       <label className="text-[11px] font-bold text-slate-600">
-                        שעת התחלה
+                        {t("itemModal.startTime")}
                       </label>
                       <input
                         type="time"
@@ -4282,13 +4314,13 @@ function AppContent() {
 
                   <input
                     type="text"
-                    placeholder="מיקום המפגש"
+                    placeholder={t("itemModal.location")}
                     value={formExtra}
                     onChange={(e) => setFormExtra(e.target.value)}
                     className="w-full border p-2.5 rounded-xl text-sm"
                   />
                   <textarea
-                    placeholder="פרטים נוספים על הטיול / האירוע..."
+                    placeholder={t("itemModal.eventDetails")}
                     value={formDesc}
                     onChange={(e) => setFormDesc(e.target.value)}
                     className="w-full border p-2.5 rounded-xl text-sm"
@@ -4297,7 +4329,7 @@ function AppContent() {
 
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
                     <label className="text-xs font-bold text-slate-700">
-                      רשימת ציוד וכיבוד לאירוע:
+                      {t("itemModal.checklist")}
                     </label>
                     <div className="space-y-1.5 max-h-32 overflow-y-auto">
                       {formChecklist.map((chk) => (
@@ -4323,7 +4355,7 @@ function AppContent() {
                     <div className="flex gap-1.5 pt-1">
                       <input
                         type="text"
-                        placeholder="הוסף פריט לרשימה..."
+                        placeholder={t("itemModal.checklistPlaceholder")}
                         value={newChecklistInput}
                         onChange={(e) => setNewChecklistInput(e.target.value)}
                         className="flex-1 border bg-white px-2 py-1.5 rounded-lg text-xs"
@@ -4344,7 +4376,7 @@ function AppContent() {
                         }}
                         className="bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold"
                       >
-                        + הוסף
+                        {t("itemModal.add")}
                       </button>
                     </div>
                   </div>
@@ -4362,12 +4394,12 @@ function AppContent() {
                       activeTab === "announcements"
                         ? labels.announcementsRolePlaceholder
                         : activeTab === "supplies"
-                          ? "קטגוריה (הצטיידות גן)"
+                          ? t("itemModal.supplyCategory")
                           : activeTab === "exchange"
                             ? labels.exchangeCatPlaceholder
                             : activeTab === "contacts"
                               ? labels.contactsRolePlaceholder
-                              : "קטגוריה"
+                              : t("itemModal.category")
                     }
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
@@ -4379,14 +4411,16 @@ function AppContent() {
                       <datalist id="exchange-category-suggestions">
                         {Array.from(
                           new Set([
-                            "כללי",
-                            "חלב וביצים",
-                            "פירות וירקות",
-                            "מזווה",
-                            "בשר ודגים",
-                            "ניקיון ופארם",
+                            ...[
+                              "כללי",
+                              "חלב וביצים",
+                              "פירות וירקות",
+                              "מזווה",
+                              "בשר ודגים",
+                              "ניקיון ופארם",
+                            ].map((cat) => displayStored(cat, t)),
                             ...exchangeItems
-                              .map((it) => it.category?.trim())
+                              .map((it) => displayStored(it.category, t))
                               .filter(Boolean),
                           ]),
                         ).map((cat) => (
@@ -4401,8 +4435,8 @@ function AppContent() {
                       required={activeTab === "contacts"}
                       placeholder={
                         activeTab === "contacts"
-                          ? "מספר טלפון (למשל: 050-1234567)"
-                          : "טלפון או מיקום"
+                          ? t("itemModal.phone")
+                          : t("itemModal.phoneOrLocation")
                       }
                       value={formExtra}
                       onChange={(e) => setFormExtra(e.target.value)}
@@ -4414,8 +4448,8 @@ function AppContent() {
                       activeTab === "exchange"
                         ? labels.exchangeDescPlaceholder
                         : activeTab === "supplies"
-                          ? "כמות / הערה (למשל: 4 חבילות)"
-                          : "תיאור / הערות..."
+                          ? t("itemModal.supplyNote")
+                          : t("itemModal.description")
                     }
                     value={formDesc}
                     onChange={(e) => setFormDesc(e.target.value)}
@@ -4435,15 +4469,15 @@ function AppContent() {
               ].includes(activeTab) && (
                 <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
                   <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                    <Clock size={13} className="text-indigo-600" /> טיימר תפוגה
-                    (הסתרה אוטומטית מהלוח)
+                    <Clock size={13} className="text-indigo-600" />{" "}
+                    {t("itemModal.expiry")}
                   </label>
                   <div className="flex gap-1.5 flex-wrap">
                     {[
-                      { label: "3 ימים", days: 3 },
-                      { label: "שבוע", days: 7 },
-                      { label: "חודש (30 יום)", days: 30 },
-                      { label: "ללא", days: null },
+                      { label: t("itemModal.days3"), days: 3 },
+                      { label: t("itemModal.week"), days: 7 },
+                      { label: t("itemModal.month"), days: 30 },
+                      { label: t("itemModal.noExpiry"), days: null },
                     ].map((opt) => {
                       const isSelected =
                         opt.days === null
@@ -4505,8 +4539,8 @@ function AppContent() {
               <div className="flex justify-between items-center border-b pb-2">
                 <h3 className="font-bold text-slate-800 text-lg">
                   {editingGroup
-                    ? "עריכת קבוצה והתאמת לשוניות"
-                    : "פתיחת קבוצה חדשה"}
+                    ? t("groupModal.editTitle")
+                    : t("groupModal.newTitle")}
                 </h3>
                 <button
                   type="button"
@@ -4519,12 +4553,12 @@ function AppContent() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  שם הקבוצה
+                  {t("groupModal.name")}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="למשל: משפחת משיח"
+                  placeholder={t("groupModal.namePlaceholder")}
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
@@ -4533,27 +4567,31 @@ function AppContent() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  סוג קבוצה
+                  {t("groupModal.type")}
                 </label>
                 <select
                   value={groupType}
                   onChange={(e) => handleGroupTypeChange(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm bg-white mt-1"
                 >
-                  <option value="building">🏢 בניין מגורים</option>
-                  <option value="kindergarten">🧸 גן / בית ספר</option>
-                  <option value="family">🏠 משפחה (קניות, בקשות, יומן)</option>
-                  <option value="general">👥 קהילה / צוות עבודה</option>
+                  <option value="building">
+                    {t("groupModal.typeBuilding")}
+                  </option>
+                  <option value="kindergarten">
+                    {t("groupModal.typeKindergarten")}
+                  </option>
+                  <option value="family">{t("groupModal.typeFamily")}</option>
+                  <option value="general">{t("groupModal.typeGeneral")}</option>
                 </select>
               </div>
 
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  תיאור קצר
+                  {t("groupModal.subtitle")}
                 </label>
                 <input
                   type="text"
-                  placeholder="למשל: הבית שלנו"
+                  placeholder={t("groupModal.subtitlePlaceholder")}
                   value={groupSubtitle}
                   onChange={(e) => setGroupSubtitle(e.target.value)}
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
@@ -4568,7 +4606,7 @@ function AppContent() {
                 ).length > 0 && (
                   <div className="pb-2.5 border-b border-slate-200">
                     <span className="text-[11px] font-bold text-indigo-700 block mb-1.5">
-                      + הוסף לשוניות כבויות לקבוצה:
+                      {t("groupModal.addTabs")}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {ALL_TABS_CONFIG.filter(
@@ -4593,7 +4631,9 @@ function AppContent() {
                 )}
 
                 <label className="text-xs font-bold text-slate-700 block">
-                  סדר הלשוניות הפעילות ({groupEnabledTabs.length}):
+                  {t("groupModal.tabOrder", {
+                    count: groupEnabledTabs.length,
+                  })}
                 </label>
 
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -4635,11 +4675,13 @@ function AppContent() {
                             }`}
                             title={
                               isAdminOnly
-                                ? "גלוי למנהלים בלבד (לחץ לשחרר לכולם)"
-                                : "גלוי לכולם (לחץ להגביל למנהלים בלבד)"
+                                ? t("groupModal.managersOnlyHint")
+                                : t("groupModal.everyoneHint")
                             }
                           >
-                            {isAdminOnly ? "🔒 מנהלים" : "🌐 כולם"}
+                            {isAdminOnly
+                              ? t("groupModal.managers")
+                              : t("groupModal.everyone")}
                           </button>
 
                           <button
@@ -4674,9 +4716,7 @@ function AppContent() {
                             type="button"
                             onClick={() => {
                               if (groupEnabledTabs.length === 1) {
-                                alert(
-                                  "חייבת להישאר לפחות לשונית אחת פעילה בקבוצה.",
-                                );
+                                alert(t("errors.lastTab"));
                                 return;
                               }
                               setGroupEnabledTabs(

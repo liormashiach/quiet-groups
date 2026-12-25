@@ -8,6 +8,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { displayStored } from "../utils/storedText";
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -66,7 +67,7 @@ export default function GroupSwitcher({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="החלף קבוצה"
+        aria-label={t("groupSwitcher.ariaLabel")}
         className="w-full mt-2 bg-white text-indigo-950 rounded-2xl px-3.5 py-2.5 shadow-sm border border-indigo-200/80 flex items-center justify-between gap-2 hover:bg-indigo-50/70 transition"
       >
         <div className={`min-w-0 ${isRTL ? "text-right" : "text-left"}`}>
@@ -91,7 +92,7 @@ export default function GroupSwitcher({
           </div>
           {activeGroup.subtitle && (
             <div className="text-[11px] text-slate-500 truncate mt-0.5">
-              {activeGroup.subtitle}
+              {displayStored(activeGroup.subtitle, t)}
             </div>
           )}
         </div>
@@ -138,14 +139,18 @@ export default function GroupSwitcher({
                 <span className="w-10 h-1 rounded-full bg-slate-300" />
                 <div className="w-full flex items-center justify-between">
                   <div className="font-bold text-sm">
-                    מעבר בין קבוצות ({groups.length})
+                    {t("groupSwitcher.title", { count: groups.length })}
                   </div>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setExpanded((prev) => !prev)}
                       className="p-1.5 text-slate-500 hover:text-indigo-600 rounded-lg"
-                      title={expanded ? "צמצם" : "הרחב למעלה"}
+                      title={t(
+                        expanded
+                          ? "groupSwitcher.collapse"
+                          : "groupSwitcher.expand",
+                      )}
                     >
                       {expanded ? (
                         <Minimize2 size={16} />
@@ -176,7 +181,7 @@ export default function GroupSwitcher({
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="חיפוש קבוצה או תיאור..."
+                    placeholder={t("groupSwitcher.searchPlaceholder")}
                     className={`w-full border border-slate-200 rounded-xl py-2 text-xs ${
                       isRTL ? "pr-8 pl-3" : "pl-8 pr-3"
                     }`}
@@ -221,7 +226,7 @@ export default function GroupSwitcher({
                         </div>
                         {g.subtitle && (
                           <div className="text-[10px] text-slate-500 truncate mt-0.5">
-                            {g.subtitle}
+                            {displayStored(g.subtitle, t)}
                           </div>
                         )}
                       </div>
@@ -248,7 +253,7 @@ export default function GroupSwitcher({
 
                 {filteredGroups.length === 0 && (
                   <div className="text-center text-xs text-slate-400 py-6">
-                    לא נמצאו קבוצות תואמות
+                    {t("groupSwitcher.noResults")}
                   </div>
                 )}
               </div>

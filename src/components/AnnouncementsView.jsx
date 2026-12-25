@@ -29,7 +29,7 @@ export default function AnnouncementsView({
   togglePinAnnouncement,
   onToggleReaction,
 }) {
-  const { t, isRTL, lang } = useLanguage();
+  const { t, isRTL, locale } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
 
   function isItemExpired(item) {
@@ -228,9 +228,7 @@ export default function AnnouncementsView({
                 </span>
                 {ann.created_at && (
                   <span>
-                    {new Date(ann.created_at).toLocaleDateString(
-                      lang === "en" ? "en-US" : "he-IL",
-                    )}
+                    {new Date(ann.created_at).toLocaleDateString(locale)}
                   </span>
                 )}
               </div>

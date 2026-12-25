@@ -19,7 +19,9 @@ import { shareToWhatsApp } from "../utils/whatsappShare";
 import { useLanguage } from "../i18n/LanguageContext";
 import { TRANSLATIONS } from "../i18n/translations";
 import { getMemberLabel } from "../utils/memberLabel";
+import { formatEventDate } from "../utils/date";
 import { personName } from "../utils/people";
+import { displayStored } from "../utils/storedText";
 
 const QUICK_EMOJIS = ["🔥", "❤️", "😂", "🙌", "👍"];
 
@@ -53,7 +55,7 @@ export default function EventsView({
   sendEventReminder,
   onToggleReaction,
 }) {
-  const { lang, isRTL, t } = useLanguage();
+  const { lang, isRTL, locale, t } = useLanguage();
 
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -61,7 +63,6 @@ export default function EventsView({
   });
   const [selectedDateFilter, setSelectedDateFilter] = useState(null);
 
-  const locale = lang === "en" ? "en-US" : "he-IL";
   const weekdays =
     TRANSLATIONS[lang]?.events?.weekdays || TRANSLATIONS.he.events.weekdays;
 
@@ -331,11 +332,7 @@ export default function EventsView({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-indigo-600 font-bold">
-                      {isMultiDay
-                        ? `${formatHebrewDate(ev.event_date)} – ${formatHebrewDate(ev.end_date)}`
-                        : ev.event_date
-                          ? formatHebrewDate(ev.event_date, ev.event_time)
-                          : ev.date_str}
+                      {formatEventDate(ev, formatHebrewDate)}
                     </span>
                     {isMultiDay && (
                       <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
@@ -348,7 +345,7 @@ export default function EventsView({
                   </h3>
                   <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 flex-wrap">
                     <MapPin size={13} className="shrink-0" />
-                    <span>{ev.location}</span>
+                    <span>{displayStored(ev.location, t)}</span>
                     <span>•</span>
                     <span>
                       {t("events.organizerPrefix")} {ev.organizer}
@@ -361,9 +358,10 @@ export default function EventsView({
                     type="button"
                     onClick={() =>
                       shareToWhatsApp({
+                        t,
                         type: "event",
                         title: ev.title,
-                        details: `${ev.date_str || ev.event_date}${ev.location ? ` | ${t("events.shareLocationPrefix")} ${ev.location}` : ""}`,
+                        details: `${formatEventDate(ev, formatHebrewDate)}${ev.location ? ` | ${t("events.shareLocationPrefix")} ${displayStored(ev.location, t)}` : ""}`,
                         groupCode,
                         tab: "events",
                         itemId: ev.id,
@@ -465,16 +463,17 @@ export default function EventsView({
                 </span>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {canManage(ev.organizer, ev.owner_id) && goingList.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => sendEventReminder(ev)}
-                      className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition"
-                      title={t("events.remindTitle")}
-                    >
-                      <Bell size={12} /> {t("events.sendReminder")}
-                    </button>
-                  )}
+                  {canManage(ev.organizer, ev.owner_id) &&
+                    goingList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => sendEventReminder(ev)}
+                        className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition"
+                        title={t("events.remindTitle")}
+                      >
+                        <Bell size={12} /> {t("events.sendReminder")}
+                      </button>
+                    )}
 
                   <button
                     type="button"
