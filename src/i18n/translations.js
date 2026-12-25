@@ -739,6 +739,23 @@ export const TRANSLATIONS = {
       voters: "מצביעים: {names}",
       convertLabel: "הפוך תוצאה לאירוע ביומן:",
     },
+    amounts: {
+      title: "סכומים שונים",
+      titleCount: "סכומים שונים ({count})",
+      hint: "ממלאים רק מי שמשלם סכום אחר. כל השאר משלמים את הסכום הרגיל. כל משפחה רואה רק את הסכום שלה.",
+      copyFrom: "העתקת סכומים מתשלום קודם...",
+      amountFor: "סכום עבור {unit}",
+      exempt: "פטור",
+      applyToFollowing: "להחיל גם על התשלומים הבאים בסדרה ({count})",
+      saveFailed:
+        "התשלום נוצר, אבל הסכומים השונים לא נשמרו. אפשר להגדיר אותם בעריכת התשלום. ({error})",
+      yours: "הסכום שלכם: {amount} ₪",
+      unitAmount: "הסכום עבור {unit}: {amount} ₪",
+      differentBadge: "סכומים שונים: {count}",
+      exemptBanner: "{unit}: פטור מהתשלום הזה",
+      exemptList: "פטורים ({count}):",
+      shareOwn: "הסכום שלכם מופיע באפליקציה",
+    },
     collections: {
       proofUploadFailed:
         "הדיווח נשמר, אבל התמונה לא הועלתה. אפשר לנסות לצרף אותה שוב.",
@@ -1588,6 +1605,24 @@ export const TRANSLATIONS = {
       votesPct: "{count} ({pct}%)",
       voters: "Voters: {names}",
       convertLabel: "Turn result into calendar event:",
+    },
+    amounts: {
+      title: "Different amounts",
+      titleCount: "Different amounts ({count})",
+      hint: "Fill in only those who pay a different amount. Everyone else pays the regular one. Each family sees only its own amount.",
+      copyFrom: "Copy amounts from a previous payment...",
+      amountFor: "Amount for {unit}",
+      exempt: "Exempt",
+      applyToFollowing:
+        "Also apply to the next payments in this series ({count})",
+      saveFailed:
+        "The payment was created, but the different amounts weren't saved. Edit the payment to set them. ({error})",
+      yours: "Your amount: ₪{amount}",
+      unitAmount: "Amount for {unit}: ₪{amount}",
+      differentBadge: "Different amounts: {count}",
+      exemptBanner: "{unit}: exempt from this payment",
+      exemptList: "Exempt ({count}):",
+      shareOwn: "Your amount is shown in the app",
     },
     collections: {
       proofUploadFailed:

@@ -73,6 +73,9 @@ import UnitsManagerModal from "./components/UnitsManagerModal";
 import UnitsNotice from "./components/UnitsNotice";
 import { useGroupUnits } from "./hooks/useGroupUnits";
 import { useOnce } from "./hooks/useOnce";
+import { useCollectionAmounts } from "./hooks/useCollectionAmounts";
+import DifferentAmounts from "./components/DifferentAmounts";
+import { sameAmounts, toDifferentAmounts } from "./utils/amounts";
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -417,6 +420,19 @@ function AppContent() {
   // null: this group has no managed list, so the views group by unit_key
   const managedUnits =
     unitData.enabled && unitData.units.length > 0 ? unitData.units : null;
+  const {
+    amountOf,
+    differentAmounts,
+    reload: reloadAmounts,
+  } = useCollectionAmounts(
+    activeGroup?.id,
+    managedUnits,
+    collections,
+    unitData.myUnits,
+  );
+  // The payment form: { unitId: text typed by the manager }
+  const [formAmounts, setFormAmounts] = useState({});
+  const [applyToFollowing, setApplyToFollowing] = useState(false);
   // Only the role a manager grants counts; the relation text is self-written
   const isStaffOrAdmin = isGroupAdmin;
 
@@ -1769,6 +1785,7 @@ function AppContent() {
       .from("collections")
       .update({ paid_users: updatedList })
       .eq("id", col.id);
+    reloadAmounts();
 
     if (!existingEntry) {
       await notifyMembers(
@@ -1776,7 +1793,7 @@ function AppContent() {
         ({ t }) =>
           t("paymentMarked", {
             name: currentUser,
-            amount: col.amount,
+            amount: amountOf(col, unitName).amount,
             unit: unitName,
             title: col.title,
           }),
@@ -1797,7 +1814,7 @@ function AppContent() {
         unit.members.map((m) => m.userId),
         ({ t }) =>
           t("paymentReminder", {
-            amount: col.amount,
+            amount: amountOf(col, unit.unitName).amount,
             unit: unit.unitName,
             title: col.title,
           }),
@@ -2022,6 +2039,7 @@ function AppContent() {
       setFormChecklist([]);
     } else if (activeTab === "collections") {
       setFormCategory(initialCategory || "50");
+      setFormAmounts({});
       setFormExpiresAt("");
       setFormChecklist([]);
     } else {
@@ -2106,10 +2124,71 @@ function AppContent() {
       setFormDesc(item.note || "");
     } else if (activeTab === "collections") {
       setFormCategory(String(item.amount || "50"));
+      setFormAmounts(
+        Object.fromEntries(
+          Object.entries(differentAmounts(item.id)).map(([unitId, n]) => [
+            unitId,
+            String(n),
+          ]),
+        ),
+      );
+      setApplyToFollowing(false);
       setFormExtra(item.payment_link || "");
       setFormExpiresAt(item.due_date || "");
     }
     setShowItemModal(true);
+  }
+
+  // Later payments of the same monthly series
+  function followingInstallments(col) {
+    if (!col?.series_id) return [];
+    return collections.filter(
+      (c) =>
+        c.series_id === col.series_id &&
+        c.installment_number > col.installment_number,
+    );
+  }
+
+  async function saveDifferentAmounts(cols, amounts) {
+    const { data, error } = await supabase.rpc("set_collection_amounts", {
+      p_collections: cols.map((c) => c.id),
+      p_amounts: amounts,
+    });
+    if (!error) {
+      const saved = new Map((data || []).map((row) => [row.id, row]));
+      setCollections((prev) => prev.map((c) => saved.get(c.id) || c));
+      reloadAmounts();
+    }
+    return { error };
+  }
+
+  // The payment itself is already saved, so an error here must not keep the
+  // form open: saving again would create it twice
+  async function addAmountsToNew(cols, amounts) {
+    if (Object.keys(amounts).length === 0) return;
+    const { error } = await saveDifferentAmounts(cols, amounts);
+    if (error) alert(t("amounts.saveFailed", { error: error.message }));
+  }
+
+  // Earlier payments whose different amounts can be copied. One per series.
+  function paymentsToCopyFrom() {
+    const seen = new Set();
+    return collections
+      .filter((c) => c.id !== editingItem?.id)
+      .map((c) => ({
+        id: c.id,
+        title: c.title,
+        amounts: differentAmounts(c.id),
+        series: c.series_id || c.id,
+      }))
+      .filter((c) => {
+        if (Object.keys(c.amounts).length === 0 || seen.has(c.series)) {
+          return false;
+        }
+        seen.add(c.series);
+        return true;
+      })
+      .slice(0, 12);
   }
 
   async function handleSaveItem(e) {
@@ -2377,6 +2456,7 @@ function AppContent() {
             : `https://${formExtra.trim()}`
           : null;
         const numericAmount = parseFloat(formCategory) || 0;
+        const amounts = toDifferentAmounts(formAmounts, numericAmount);
 
         if (editingItem) {
           const payload = {
@@ -2396,6 +2476,19 @@ function AppContent() {
               c.id === editingItem.id ? { ...c, ...payload } : c,
             ),
           );
+          if (
+            applyToFollowing ||
+            !sameAmounts(amounts, differentAmounts(editingItem.id))
+          ) {
+            const following = applyToFollowing
+              ? followingInstallments(editingItem)
+              : [];
+            const { error } = await saveDifferentAmounts(
+              [editingItem, ...following],
+              amounts,
+            );
+            if (error) throw new Error(error.message);
+          }
         } else if (isRecurringCollection) {
           const monthsCount = Math.min(
             24,
@@ -2475,6 +2568,7 @@ function AppContent() {
               return next;
             });
             savedItemData = data[0];
+            await addAmountsToNew(data, amounts);
           }
         } else {
           const payload = {
@@ -2492,6 +2586,7 @@ function AppContent() {
           if (data) {
             setCollections((prev) => mergeById(prev, data, true));
             savedItemData = data;
+            await addAmountsToNew([data], amounts);
           }
         }
       } else if (activeTab === "contacts") {
@@ -3500,6 +3595,7 @@ function AppContent() {
                       onEditCollection={openEditItemModal}
                       onDeleteCollection={handleDeleteItem}
                       onToggleUnitPaid={toggleCollectionPaid}
+                      amountOf={amountOf}
                       onSendUnitReminder={(col, unpaidUnits) =>
                         once(
                           `collection-${col.id}`,
@@ -4191,6 +4287,27 @@ function AppContent() {
                       className="w-full border p-2.5 rounded-xl text-sm mt-1"
                     />
                   </div>
+                  {managedUnits &&
+                    // The same rule as in the database
+                    (!editingItem ||
+                      isGroupAdmin ||
+                      editingItem.owner_id === myUserId) && (
+                      <DifferentAmounts
+                        key={editingItem?.id || "new"}
+                        units={managedUnits}
+                        regularAmount={formCategory}
+                        value={formAmounts}
+                        onChange={setFormAmounts}
+                        previous={paymentsToCopyFrom()}
+                        followingCount={
+                          editingItem
+                            ? followingInstallments(editingItem).length
+                            : 0
+                        }
+                        applyToFollowing={applyToFollowing}
+                        onApplyToFollowing={setApplyToFollowing}
+                      />
+                    )}
                   <div>
                     <label className="text-xs font-bold text-slate-600">
                       {t("itemModal.paymentLink")}

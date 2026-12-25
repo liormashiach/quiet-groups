@@ -48,6 +48,7 @@ export default function CollectionsView({
   onDeleteCollection,
   onToggleUnitPaid,
   onSendUnitReminder,
+  amountOf,
 }) {
   const { t, isRTL } = useLanguage();
 
@@ -157,7 +158,6 @@ export default function CollectionsView({
   }
 
   function sendPersonalWhatsAppReminder(col, unitName) {
-    const amountPerUnit = Number(col.amount) || 0;
     const duePart = col.due_date
       ? t("collections.whatsappDuePart", {
           date: formatHebrewDate
@@ -174,7 +174,7 @@ export default function CollectionsView({
       title: col.title,
       group: groupPart,
       unit: unitName,
-      amount: amountPerUnit,
+      amount: amountOf(col, unitName).amount,
       due: duePart,
       link: linkPart,
     });
@@ -341,9 +341,10 @@ export default function CollectionsView({
 
     const colMonth = col.due_date.slice(0, 7);
     const paidList = col.paid_users || [];
-    const hasUnpaid = allUnits.some(
-      (u) => !Boolean(findPaidRecordForUnit(paidList, u.unitName)),
-    );
+    const paidCount = allUnits.filter((u) =>
+      findPaidRecordForUnit(paidList, u.unitName),
+    ).length;
+    const hasUnpaid = paidCount < allUnits.length - (col.exempt_count || 0);
 
     if (periodFilter === "current") {
       return (
@@ -436,17 +437,29 @@ export default function CollectionsView({
         visibleCollections.map((col) => {
           const paidList = col.paid_users || [];
           const amountPerUnit = Number(col.amount) || 0;
+          // The database gives others only their own unit's amount
+          const seesAllAmounts =
+            !units || isAdmin || (myUserId && col.owner_id === myUserId);
 
           const unitsWithStatus = allUnits.map((u) => {
             const paidEntry = findPaidRecordForUnit(paidList, u.unitName);
             const proof = getUnitProof(col, u.unitName);
+            const { amount, paid, isDifferent, isExempt } = amountOf(
+              col,
+              u.unitName,
+            );
             return {
               ...u,
+              amount: paidEntry ? paid : amount,
+              isDifferent,
+              isExempt: isExempt && !paidEntry,
               isPaid: Boolean(paidEntry),
               paidBy: extractPayerName(paidEntry),
               proof,
               isPendingApproval:
-                !Boolean(paidEntry) && proof?.status === "pending_approval",
+                !Boolean(paidEntry) &&
+                !isExempt &&
+                proof?.status === "pending_approval",
             };
           });
 
@@ -454,23 +467,47 @@ export default function CollectionsView({
           const pendingApprovalUnits = unitsWithStatus.filter(
             (u) => u.isPendingApproval,
           );
-          const unpaidUnits = unitsWithStatus.filter((u) => !u.isPaid);
+          const unpaidUnits = unitsWithStatus.filter(
+            (u) => !u.isPaid && !u.isExempt,
+          );
+          const exemptUnits = unitsWithStatus.filter((u) => u.isExempt);
+          const differentCount = unitsWithStatus.filter(
+            (u) => u.isDifferent,
+          ).length;
 
-          const totalUnitsCount = Math.max(allUnits.length, 1);
+          const ownAmount = (u) =>
+            u.amount === amountPerUnit ? "" : ` · ${u.amount} ₪`;
+
+          const totalUnitsCount = Math.max(
+            allUnits.length - (col.exempt_count || 0),
+            1,
+          );
           const progressPct = Math.min(
             100,
             Math.round((paidUnits.length / totalUnitsCount) * 100),
           );
-          const totalCollected = paidUnits.length * amountPerUnit;
-          const totalExpected = totalUnitsCount * amountPerUnit;
+          const sumOf = (list) => list.reduce((sum, u) => sum + u.amount, 0);
+          const totalCollected = sumOf(paidUnits);
+          const totalExpected = totalCollected + sumOf(unpaidUnits);
+          // With different amounts, others can't know the right total
+          const showTotals = seesAllAmounts || !col.amounts_changed_at;
 
+          const myOwnUnits = allUnits.filter((u) =>
+            u.members.some((m) => m.userId === myUserId),
+          );
+          const unitChoices =
+            !seesAllAmounts && myOwnUnits.length > 0 ? myOwnUnits : allUnits;
           const chosenUnit = selectedUnitByCol[col.id] || myDefaultUnit;
+          const chosen = unitsWithStatus.find((u) => u.unitName === chosenUnit);
+          const isChosenExempt = Boolean(chosen?.isExempt);
           const chosenUnitRecord = findPaidRecordForUnit(paidList, chosenUnit);
           const isChosenUnitPaid = Boolean(chosenUnitRecord);
           const chosenUnitPayer = extractPayerName(chosenUnitRecord);
           const chosenUnitProof = getUnitProof(col, chosenUnit);
           const isChosenPending =
-            !isChosenUnitPaid && chosenUnitProof?.status === "pending_approval";
+            !isChosenUnitPaid &&
+            !isChosenExempt &&
+            chosenUnitProof?.status === "pending_approval";
           const justReminded = Boolean(remindedColIds[col.id]);
 
           const hasInstallmentInfo =
@@ -491,11 +528,22 @@ export default function CollectionsView({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-2.5 py-0.5 rounded-lg">
-                      {t("collections.amountPerUnit", {
-                        amount: amountPerUnit,
-                        unit: unitLabelNoun,
-                      })}
+                      {!seesAllAmounts && chosen?.isDifferent
+                        ? isChosenExempt
+                          ? t("amounts.exempt")
+                          : t("amounts.yours", { amount: chosen.amount })
+                        : t("collections.amountPerUnit", {
+                            amount: amountPerUnit,
+                            unit: unitLabelNoun,
+                          })}
                     </span>
+                    {seesAllAmounts && differentCount > 0 && (
+                      <span className="text-[11px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-lg">
+                        {t("amounts.differentBadge", {
+                          count: differentCount,
+                        })}
+                      </span>
+                    )}
                     {hasInstallmentInfo && (
                       <span className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-lg">
                         {t("collections.installmentBadge", {
@@ -528,7 +576,13 @@ export default function CollectionsView({
                         t,
                         type: "collection",
                         title: col.title,
-                        details: `${t("collections.shareDetails", { amount: col.amount })}${dueSuffix}`,
+                        details: `${
+                          seesAllAmounts && differentCount > 0
+                            ? t("amounts.shareOwn")
+                            : t("collections.shareDetails", {
+                                amount: col.amount,
+                              })
+                        }${dueSuffix}`,
                         groupCode,
                         tab: "collections",
                         itemId: col.id,
@@ -579,10 +633,12 @@ export default function CollectionsView({
                       pct: progressPct,
                     })}
                   </span>
-                  <span className="text-emerald-700">
-                    {totalCollected.toLocaleString()} /{" "}
-                    {totalExpected.toLocaleString()} ₪
-                  </span>
+                  {showTotals && (
+                    <span className="text-emerald-700">
+                      {totalCollected.toLocaleString()} /{" "}
+                      {totalExpected.toLocaleString()} ₪
+                    </span>
+                  )}
                 </div>
                 <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
                   <div
@@ -594,7 +650,7 @@ export default function CollectionsView({
 
               {/* בחירת יחידה + כפתור תשלום והוכחת תשלום */}
               <div className="space-y-2">
-                {allUnits.length > 1 && (
+                {unitChoices.length > 1 && (
                   <div className="flex items-center justify-between gap-2 text-xs bg-indigo-50/50 px-3 py-2 rounded-xl border border-indigo-100">
                     <span className="font-bold text-slate-600">
                       {t("collections.payForUnit", { unit: unitLabelNoun })}
@@ -609,12 +665,27 @@ export default function CollectionsView({
                       }
                       className="bg-white border border-slate-200 rounded-lg px-2 py-1 font-bold text-indigo-800 text-xs focus:outline-none"
                     >
-                      {allUnits.map((u) => (
+                      {unitChoices.map((u) => (
                         <option key={u.unitName} value={u.unitName}>
                           {u.unitName}
                         </option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {isChosenExempt && (
+                  <div className="text-[11px] bg-slate-50 text-slate-700 border border-slate-200 px-3 py-2 rounded-xl font-medium">
+                    {t("amounts.exemptBanner", { unit: chosenUnit })}
+                  </div>
+                )}
+
+                {seesAllAmounts && chosen?.isDifferent && !isChosenExempt && (
+                  <div className="text-[11px] bg-slate-50 text-slate-700 border border-slate-200 px-3 py-1.5 rounded-xl font-medium">
+                    {t("amounts.unitAmount", {
+                      unit: chosenUnit,
+                      amount: chosen.amount,
+                    })}
                   </div>
                 )}
 
@@ -663,39 +734,41 @@ export default function CollectionsView({
                   </div>
                 )}
 
-                <div className="flex gap-2 pt-0.5 flex-wrap">
-                  {col.payment_link && (
-                    <a
-                      href={col.payment_link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 min-w-32 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
-                    >
-                      <ExternalLink size={14} /> {t("collections.payLink")}
-                    </a>
-                  )}
+                {!isChosenExempt && (
+                  <div className="flex gap-2 pt-0.5 flex-wrap">
+                    {col.payment_link && (
+                      <a
+                        href={col.payment_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-w-32 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+                      >
+                        <ExternalLink size={14} /> {t("collections.payLink")}
+                      </a>
+                    )}
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleTogglePaidWithApprovalSync(col, chosenUnit)
-                    }
-                    className={`flex-1 min-w-36 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
-                      isChosenUnitPaid
-                        ? "bg-emerald-600 text-white border-emerald-600"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTogglePaidWithApprovalSync(col, chosenUnit)
+                      }
+                      className={`flex-1 min-w-36 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                        isChosenUnitPaid
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : isChosenPending
+                            ? "bg-amber-100 text-amber-900 border-amber-300"
+                            : "bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-300"
+                      }`}
+                    >
+                      <Check size={14} />
+                      {isChosenUnitPaid
+                        ? t("collections.paidToggleUndo", { unit: chosenUnit })
                         : isChosenPending
-                          ? "bg-amber-100 text-amber-900 border-amber-300"
-                          : "bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-300"
-                    }`}
-                  >
-                    <Check size={14} />
-                    {isChosenUnitPaid
-                      ? t("collections.paidToggleUndo", { unit: chosenUnit })
-                      : isChosenPending
-                        ? t("collections.pendingToggle", { unit: chosenUnit })
-                        : t("collections.payAndProof", { unit: chosenUnit })}
-                  </button>
-                </div>
+                          ? t("collections.pendingToggle", { unit: chosenUnit })
+                          : t("collections.payAndProof", { unit: chosenUnit })}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* פאנל ניהול ומעקב למנהל */}
@@ -753,6 +826,7 @@ export default function CollectionsView({
                             <div className="min-w-0">
                               <div className="font-bold text-slate-800 truncate">
                                 {u.unitName}
+                                {ownAmount(u)}
                               </div>
                               <div className="text-[10px] text-slate-500 flex items-center gap-1.5 flex-wrap">
                                 {u.proof?.method && (
@@ -813,6 +887,7 @@ export default function CollectionsView({
                               {u.paidBy && u.paidBy !== u.unitName
                                 ? ` (${u.paidBy.split(" ")[0]})`
                                 : ""}
+                              {ownAmount(u)}
                             </span>
                           ))}
                         </div>
@@ -835,6 +910,7 @@ export default function CollectionsView({
                             >
                               <span className="text-rose-800 font-bold truncate">
                                 {u.unitName}
+                                {ownAmount(u)}
                                 {u.isPendingApproval ? (
                                   <span
                                     className={`text-[10px] text-amber-700 font-medium ${
@@ -881,6 +957,17 @@ export default function CollectionsView({
                         })}
                       </div>
                     )}
+
+                    {exemptUnits.length > 0 && (
+                      <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-slate-700">
+                        <span className="font-bold">
+                          {t("amounts.exemptList", {
+                            count: exemptUnits.length,
+                          })}
+                        </span>{" "}
+                        {exemptUnits.map((u) => u.unitName).join(", ")}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -906,7 +993,8 @@ export default function CollectionsView({
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {proofModalData.col.title} •{" "}
-                  {Number(proofModalData.col.amount) || 0} ₪
+                  {amountOf(proofModalData.col, proofModalData.unitName).amount}{" "}
+                  ₪
                 </p>
               </div>
               <button

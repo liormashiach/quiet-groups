@@ -821,6 +821,23 @@ export const ar = {
     voters: "المصوّتون: {names}",
     convertLabel: "تحويل النتيجة إلى مناسبة في التقويم:",
   },
+  amounts: {
+    title: "مبالغ مختلفة",
+    titleCount: "مبالغ مختلفة ({count})",
+    hint: "املأ فقط من يدفع مبلغًا مختلفًا. الباقون يدفعون المبلغ العادي. كل عائلة ترى مبلغها فقط.",
+    copyFrom: "نسخ المبالغ من دفعة سابقة...",
+    amountFor: "المبلغ عن {unit}",
+    exempt: "معفى",
+    applyToFollowing: "تطبيق ذلك أيضًا على الدفعات التالية في السلسلة ({count})",
+    saveFailed:
+      "تم إنشاء طلب الدفع، لكن المبالغ المختلفة لم تُحفظ. يمكن تحديدها عند تعديل الطلب. ({error})",
+    yours: "المبلغ عليكم: {amount} ₪",
+    unitAmount: "المبلغ عن {unit}: {amount} ₪",
+    differentBadge: "مبالغ مختلفة: {count}",
+    exemptBanner: "{unit}: إعفاء من هذه الدفعة",
+    exemptList: "المعفيون ({count}):",
+    shareOwn: "المبلغ الخاص بكم يظهر في التطبيق",
+  },
   collections: {
     proofUploadFailed:
       "تم حفظ بلاغك، لكن تعذّر رفع الصورة. حاول إرفاقها مرة أخرى.",
