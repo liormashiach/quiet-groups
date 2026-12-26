@@ -57,3 +57,14 @@ export function findExactUnit(name, units) {
   const key = unitMatchKey(name);
   return units.find((u) => unitMatchKey(u.unitName) === key);
 }
+
+// paid_users holds "unit|who paid"
+export function findPaidEntry(paidUsers, unitName) {
+  return (paidUsers || []).find(
+    (entry) =>
+      entry === unitName ||
+      entry.startsWith(`${unitName}|`) ||
+      // Old entries without a payer; otherwise the payer's own label matches
+      (!entry.includes("|") && entry.includes(`(${unitName})`)),
+  );
+}

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { GitMerge, Pencil, Trash2, X } from "lucide-react";
+import { GitMerge, Pencil, Trash2, UserRoundX, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { useLanguage } from "../i18n/LanguageContext";
+import ReplaceTenantModal from "./ReplaceTenantModal";
 import {
   findExactUnit,
   findSimilarUnits,
@@ -15,6 +16,12 @@ export default function UnitsManagerModal({
   members,
   onChanged,
   onRequestResolved,
+  collections,
+  amountOf,
+  formatDate,
+  onTenantsReplaced,
+  onReplaceCode,
+  getInviteText,
   onClose,
 }) {
   const { t, isRTL } = useLanguage();
@@ -22,6 +29,7 @@ export default function UnitsManagerModal({
   const [range, setRange] = useState({ from: "1", to: "" });
   const [editing, setEditing] = useState(null); // { id, name }
   const [merging, setMerging] = useState(null); // { id, intoId }
+  const [replacing, setReplacing] = useState(null); // unit
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { text, isError }
 
@@ -127,6 +135,23 @@ export default function UnitsManagerModal({
     if (ok && (unit || add)) {
       onRequestResolved(request, unit?.unitName || request.name);
     }
+  }
+
+  if (replacing) {
+    return (
+      <ReplaceTenantModal
+        group={group}
+        unit={replacing}
+        members={members}
+        collections={collections}
+        amountOf={amountOf}
+        formatDate={formatDate}
+        onReplaced={onTenantsReplaced}
+        onReplaceCode={onReplaceCode}
+        getInviteText={getInviteText}
+        onClose={() => setReplacing(null)}
+      />
+    );
   }
 
   return (
@@ -334,6 +359,18 @@ export default function UnitsManagerModal({
                     </div>
                   </div>
                   <div className="flex shrink-0">
+                    {group.type === "building" && (
+                      <button
+                        type="button"
+                        title={t("tenants.replace")}
+                        aria-label={t("tenants.replace")}
+                        disabled={busy}
+                        onClick={() => setReplacing(u)}
+                        className="p-2 text-slate-400 hover:text-indigo-600"
+                      >
+                        <UserRoundX size={14} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       title={t("units.rename")}

@@ -79,6 +79,11 @@ export const TRANSLATIONS = {
       exchange: "🔄 החלפות",
     },
     units: {
+      lockedTitle: "השיוך שלך: {units}",
+      lockedHint:
+        "רק מנהל/ת הקבוצה יכול/ה לשנות את הבחירה. אפשר לשלוח כאן בקשה:",
+      onceHint:
+        "הבחירה היא חד-פעמית. אחרי השמירה רק מנהל/ת הקבוצה יכול/ה לשנות אותה.",
       unitPrefix: "שיוך:",
       apartmentName: "דירה {number}",
       search: "חיפוש שם...",
@@ -739,6 +744,35 @@ export const TRANSLATIONS = {
       voters: "מצביעים: {names}",
       convertLabel: "הפוך תוצאה לאירוע ביומן:",
     },
+    inviteCode: {
+      title: "קוד ההצטרפות",
+      replace: "החלפת הקוד",
+      confirm:
+        "להחליף את קוד ההצטרפות? מי שעוד לא הצטרף לא יוכל להשתמש בקוד ובקישור הקודמים. חברי הקבוצה לא יושפעו.",
+      done: "הקוד הוחלף. הקוד החדש: {code}",
+    },
+    tenants: {
+      replace: "החלפת דיירים",
+      title: "החלפת דיירים: {unit}",
+      whoLeaves: "מי עוזב?",
+      nobody: "אף אחד לא משויך לדירה הזו.",
+      managerNote: "מנהל/ת: רק השיוך לדירה יוסר",
+      debtsTitle: "תשלומים שלא שולמו",
+      debtsHint:
+        "מה שמסומן יישאר חוב של מי שעוזב, ורק המנהלים יראו אותו. מה שלא מסומן יעבור לדיירים הבאים.",
+      debtor: "על שם מי החוב?",
+      newCode: "להחליף גם את קוד ההצטרפות, כדי שהקישור הישן לא יעבוד",
+      confirm: "ביצוע ההחלפה",
+      done: "{unit} פנויה לדיירים החדשים.",
+      codeFailed:
+        "ההחלפה בוצעה, אבל קוד ההצטרפות לא הוחלף. אפשר להחליף אותו בהגדרות הקבוצה.",
+      inviteTitle: "הזמנה לדיירים החדשים",
+      formerDebts: "חובות של דיירים קודמים ({count})",
+      paid: "שולם",
+      paidConfirm: 'לסמן שהתקבל התשלום של {name} עבור "{title}"?',
+      drop: "ביטול החוב",
+      dropConfirm: 'לבטל את החוב של {name} עבור "{title}"? אי אפשר לשחזר אותו.',
+    },
     amounts: {
       title: "סכומים שונים",
       titleCount: "סכומים שונים ({count})",
@@ -928,6 +962,11 @@ export const TRANSLATIONS = {
       exchange: "🔄 Exchange",
     },
     units: {
+      lockedTitle: "You are linked to: {units}",
+      lockedHint:
+        "Only a group manager can change this. You can send a request here:",
+      onceHint:
+        "You choose once. After saving, only a group manager can change it.",
       unitPrefix: "Unit:",
       apartmentName: "Apt {number}",
       search: "Search names...",
@@ -1605,6 +1644,35 @@ export const TRANSLATIONS = {
       votesPct: "{count} ({pct}%)",
       voters: "Voters: {names}",
       convertLabel: "Turn result into calendar event:",
+    },
+    inviteCode: {
+      title: "Invite code",
+      replace: "Replace code",
+      confirm:
+        "Replace the invite code? The old code and link will stop working for anyone who hasn't joined yet. Group members aren't affected.",
+      done: "The code was replaced. New code: {code}",
+    },
+    tenants: {
+      replace: "Replace tenants",
+      title: "Replace tenants: {unit}",
+      whoLeaves: "Who is leaving?",
+      nobody: "Nobody is linked to this apartment.",
+      managerNote: "Manager: only the link to the apartment is removed",
+      debtsTitle: "Unpaid payments",
+      debtsHint:
+        "What is ticked stays the debt of the people leaving, and only managers see it. The rest moves to the next tenants.",
+      debtor: "In whose name is the debt?",
+      newCode: "Also replace the invite code, so the old link stops working",
+      confirm: "Replace",
+      done: "{unit} is ready for the new tenants.",
+      codeFailed:
+        "The tenants were replaced, but the invite code wasn't. You can replace it in the group settings.",
+      inviteTitle: "Invitation for the new tenants",
+      formerDebts: "Debts of former tenants ({count})",
+      paid: "Paid",
+      paidConfirm: 'Mark that {name} paid for "{title}"?',
+      drop: "Drop the debt",
+      dropConfirm: "Drop {name}'s debt for \"{title}\"? This can't be undone.",
     },
     amounts: {
       title: "Different amounts",

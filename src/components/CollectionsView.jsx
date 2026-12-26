@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
 import { useLanguage } from "../i18n/LanguageContext";
+import { findPaidEntry } from "../utils/units";
 import { toLocalIso } from "../utils/date";
 import { DEFAULT_ROLE_BADGE, getMemberLabel } from "../utils/memberLabel";
 
@@ -132,15 +133,6 @@ export default function CollectionsView({
       ?.unitName ||
     allUnits[0]?.unitName ||
     currentUser;
-
-  function findPaidRecordForUnit(paidList, unitName) {
-    return (paidList || []).find((entry) => {
-      if (entry === unitName) return true;
-      if (entry.startsWith(`${unitName}|`)) return true;
-      if (!entry.includes("|") && entry.includes(`(${unitName})`)) return true;
-      return false;
-    });
-  }
 
   function extractPayerName(entry) {
     if (!entry) return "";
@@ -302,7 +294,7 @@ export default function CollectionsView({
 
     if (typeof onToggleUnitPaid === "function") {
       const paidList = col.paid_users || [];
-      const alreadyPaid = Boolean(findPaidRecordForUnit(paidList, unitName));
+      const alreadyPaid = Boolean(findPaidEntry(paidList, unitName));
       if (!alreadyPaid) {
         await onToggleUnitPaid(col, unitName);
       }
@@ -311,7 +303,7 @@ export default function CollectionsView({
 
   async function handleTogglePaidWithApprovalSync(col, unitName) {
     const paidList = col.paid_users || [];
-    const alreadyPaid = Boolean(findPaidRecordForUnit(paidList, unitName));
+    const alreadyPaid = Boolean(findPaidEntry(paidList, unitName));
     const proof = getUnitProof(col, unitName);
 
     if (alreadyPaid) {
@@ -342,7 +334,7 @@ export default function CollectionsView({
     const colMonth = col.due_date.slice(0, 7);
     const paidList = col.paid_users || [];
     const paidCount = allUnits.filter((u) =>
-      findPaidRecordForUnit(paidList, u.unitName),
+      findPaidEntry(paidList, u.unitName),
     ).length;
     const hasUnpaid = paidCount < allUnits.length - (col.exempt_count || 0);
 
@@ -442,7 +434,7 @@ export default function CollectionsView({
             !units || isAdmin || (myUserId && col.owner_id === myUserId);
 
           const unitsWithStatus = allUnits.map((u) => {
-            const paidEntry = findPaidRecordForUnit(paidList, u.unitName);
+            const paidEntry = findPaidEntry(paidList, u.unitName);
             const proof = getUnitProof(col, u.unitName);
             const { amount, paid, isDifferent, isExempt } = amountOf(
               col,
@@ -500,7 +492,7 @@ export default function CollectionsView({
           const chosenUnit = selectedUnitByCol[col.id] || myDefaultUnit;
           const chosen = unitsWithStatus.find((u) => u.unitName === chosenUnit);
           const isChosenExempt = Boolean(chosen?.isExempt);
-          const chosenUnitRecord = findPaidRecordForUnit(paidList, chosenUnit);
+          const chosenUnitRecord = findPaidEntry(paidList, chosenUnit);
           const isChosenUnitPaid = Boolean(chosenUnitRecord);
           const chosenUnitPayer = extractPayerName(chosenUnitRecord);
           const chosenUnitProof = getUnitProof(col, chosenUnit);

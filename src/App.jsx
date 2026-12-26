@@ -74,6 +74,9 @@ import UnitsNotice from "./components/UnitsNotice";
 import { useGroupUnits } from "./hooks/useGroupUnits";
 import { useOnce } from "./hooks/useOnce";
 import { useCollectionAmounts } from "./hooks/useCollectionAmounts";
+import { findPaidEntry } from "./utils/units";
+import { findGroupByCode } from "./utils/groupCode";
+import FormerDebts from "./components/FormerDebts";
 import DifferentAmounts from "./components/DifferentAmounts";
 import { sameAmounts, toDifferentAmounts } from "./utils/amounts";
 
@@ -533,7 +536,7 @@ function AppContent() {
       if (event.data?.type !== "open-link") return;
       const params = new URL(event.data.url, window.location.origin)
         .searchParams;
-      const target = groups.find((g) => g.invite_code === params.get("join"));
+      const target = findGroupByCode(groups, params.get("join"));
       if (!target) return;
       setActiveGroup(target);
       if (params.get("tab")) setActiveTab(params.get("tab"));
@@ -1148,11 +1151,14 @@ function AppContent() {
 
   async function loadMyGroups(userId, joinedCode = null) {
     setLoading(true);
-    const { data } = await supabase
-      .from("group_members")
-      .select("role, unit_key, member_relation, groups(*)")
-      .eq("user_id", userId)
-      .order("joined_at", { ascending: true });
+    const [{ data }, { data: oldCodes }] = await Promise.all([
+      supabase
+        .from("group_members")
+        .select("role, unit_key, member_relation, groups(*)")
+        .eq("user_id", userId)
+        .order("joined_at", { ascending: true }),
+      supabase.from("old_invite_codes").select("code, group_id"),
+    ]);
 
     if (data && data.length > 0) {
       const formatted = data
@@ -1183,6 +1189,9 @@ function AppContent() {
               ? tabs
               : ALL_TABS_CONFIG.map((tab) => tab.id),
             admin_only_tabs: Array.isArray(adminOnlyTabs) ? adminOnlyTabs : [],
+            oldCodes: (oldCodes || [])
+              .filter((c) => c.group_id === group.id)
+              .map((c) => c.code),
             myRole: row.role,
             myUnitKey: row.unit_key,
             myMemberRelation: row.member_relation,
@@ -1190,15 +1199,14 @@ function AppContent() {
         });
       const deepLink = pendingDeepLinkRef.current;
       const targetCode = joinedCode || deepLink?.code;
-      const target =
-        targetCode && formatted.find((g) => g.invite_code === targetCode);
+      const target = findGroupByCode(formatted, targetCode);
 
       setGroups(formatted);
       setActiveGroup(
         (prev) =>
           target || formatted.find((g) => g.id === prev?.id) || formatted[0],
       );
-      if (target && deepLink?.code === target.invite_code) {
+      if (target && findGroupByCode([target], deepLink?.code)) {
         if (deepLink.tab) setActiveTab(deepLink.tab);
         pendingDeepLinkRef.current = null;
       }
@@ -1343,14 +1351,56 @@ function AppContent() {
     setTimeout(() => setCopiedCode(false), 2000);
   }
 
+  function getInviteText(code) {
+    return t("messages.invite", {
+      group: activeGroup.name,
+      code,
+      url: `${window.location.origin}/?join=${code}`,
+    });
+  }
+
+  // Returns the new code, or null if it wasn't replaced
+  async function replaceInviteCode() {
+    const group = activeGroup;
+    const { data: code, error } = await supabase.rpc("replace_invite_code", {
+      p_group: group.id,
+    });
+    if (error || !code) return null;
+    const withCode = (g) =>
+      g?.id === group.id
+        ? {
+            ...g,
+            invite_code: code,
+            oldCodes: [...(g.oldCodes || []), group.invite_code],
+          }
+        : g;
+    setGroups((prev) => prev.map(withCode));
+    setActiveGroup(withCode);
+    setEditingGroup(withCode);
+    return code;
+  }
+
+  async function handleReplaceCode() {
+    if (!window.confirm(t("inviteCode.confirm"))) return;
+    const code = await replaceInviteCode();
+    alert(code ? t("inviteCode.done", { code }) : t("errors.update"));
+  }
+
+  async function handleTenantsReplaced() {
+    const { data } = await supabase
+      .from("collections")
+      .select("*")
+      .eq("group_id", activeGroup.id)
+      .order("created_at", { ascending: false });
+    if (data && activeGroupIdRef.current === activeGroup.id) {
+      setCollections(data);
+    }
+    await refreshUnits();
+  }
+
   function shareInviteWhatsApp() {
     if (!activeGroup?.invite_code) return;
-    const inviteUrl = `${window.location.origin}/?join=${activeGroup.invite_code}`;
-    const text = t("messages.invite", {
-      group: activeGroup.name,
-      code: activeGroup.invite_code,
-      url: inviteUrl,
-    });
+    const text = getInviteText(activeGroup.invite_code);
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
       "_blank",
@@ -1764,13 +1814,7 @@ function AppContent() {
 
   async function toggleCollectionPaid(col, unitName) {
     const paidList = col.paid_users || [];
-    const existingEntry = paidList.find(
-      (entry) =>
-        entry === unitName ||
-        entry.startsWith(`${unitName}|`) ||
-        // Old entries without a payer; otherwise the payer's own label matches
-        (!entry.includes("|") && entry.includes(`(${unitName})`)),
-    );
+    const existingEntry = findPaidEntry(paidList, unitName);
 
     const updatedList = existingEntry
       ? paidList.filter((entry) => entry !== existingEntry)
@@ -3577,6 +3621,20 @@ function AppContent() {
                     />
                   )}
 
+                  {activeTab === "collections" &&
+                    isGroupAdmin &&
+                    activeGroup.type === "building" && (
+                      <FormerDebts
+                        key={activeGroup.id}
+                        groupId={activeGroup.id}
+                        version={collections
+                          .map((c) => c.amounts_changed_at)
+                          .join()}
+                        formatDate={formatHebrewDate}
+                        onClosed={handleTenantsReplaced}
+                      />
+                    )}
+
                   {activeTab === "collections" && (
                     <CollectionsView
                       collections={collections}
@@ -3722,6 +3780,7 @@ function AppContent() {
             member={unitPickerMember}
             units={unitData.units}
             isSelf={unitPickerMember.user_id === myUserId}
+            isManager={isGroupAdmin}
             pendingName={
               unitData.requests.find(
                 (r) => r.user_id === unitPickerMember.user_id,
@@ -3747,6 +3806,12 @@ function AppContent() {
                 { kind: "info" },
               )
             }
+            collections={collections}
+            amountOf={amountOf}
+            formatDate={formatHebrewDate}
+            onTenantsReplaced={handleTenantsReplaced}
+            onReplaceCode={replaceInviteCode}
+            getInviteText={getInviteText}
             onClose={() => setShowUnitsManager(false)}
           />
         )}
@@ -4742,6 +4807,27 @@ function AppContent() {
                   className="w-full border p-2.5 rounded-xl text-sm mt-1"
                 />
               </div>
+
+              {editingGroup && (
+                <div>
+                  <span className="text-xs font-bold text-slate-600">
+                    {t("inviteCode.title")}
+                  </span>
+                  <div className="flex items-center justify-between gap-2 border border-slate-200 bg-slate-50 p-2.5 rounded-xl text-sm mt-1">
+                    <span dir="ltr" className="font-mono font-bold">
+                      {editingGroup.invite_code}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isBusy("code")}
+                      onClick={() => once("code", handleReplaceCode)}
+                      className="text-xs font-bold text-indigo-600 underline disabled:opacity-50"
+                    >
+                      {t("inviteCode.replace")}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="text-xs font-bold text-slate-600">

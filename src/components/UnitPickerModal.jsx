@@ -6,12 +6,14 @@ import { findExactUnit } from "../utils/units";
 
 // Chooses which units a member belongs to. Parents use it for themselves;
 // a manager can open it for anyone. Only managers can put names on the list,
-// so a parent who can't find theirs sends a request.
+// so a parent who can't find theirs sends a request. Their first choice is
+// final: after it only a manager can change it, which the database enforces.
 export default function UnitPickerModal({
   group,
   member,
   units,
   isSelf,
+  isManager,
   pendingName,
   onClose,
   onSaved,
@@ -23,6 +25,10 @@ export default function UnitPickerModal({
       .filter((u) => u.members.some((m) => m.userId === member.user_id))
       .map((u) => u.id),
   );
+  const myNames = units
+    .filter((u) => u.members.some((m) => m.userId === member.user_id))
+    .map((u) => u.unitName);
+  const isLocked = isSelf && !isManager && myNames.length > 0;
   const [search, setSearch] = useState("");
   const [showRequest, setShowRequest] = useState(false);
   const [requestName, setRequestName] = useState(pendingName || "");
@@ -60,7 +66,7 @@ export default function UnitPickerModal({
     const name = requestName.trim();
     if (!name) return;
     const existing = findExactUnit(name, units);
-    if (existing) {
+    if (existing && !isLocked) {
       setError(t("units.alreadyListed", { name: existing.unitName }));
       setSearch("");
       setShowRequest(false);
@@ -87,15 +93,29 @@ export default function UnitPickerModal({
         <div className="flex justify-between items-start gap-2">
           <div>
             <h3 className="font-bold text-slate-800 text-base">
-              {isSelf
-                ? t(`units.${group.type}.pickTitle`)
-                : t("units.pickForMember", {
-                    name: member.profiles?.display_name || "",
-                  })}
+              {isLocked
+                ? t("units.lockedTitle", { units: myNames.join(", ") })
+                : isSelf
+                  ? t(`units.${group.type}.pickTitle`)
+                  : t("units.pickForMember", {
+                      name: member.profiles?.display_name || "",
+                    })}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              {t(`units.${group.type}.pickHint`)}
+              {isLocked
+                ? t("units.lockedHint")
+                : t(`units.${group.type}.pickHint`)}
             </p>
+            {isSelf && !isManager && !isLocked && (
+              <p className="text-xs font-bold text-slate-700 mt-1">
+                {t("units.onceHint")}
+              </p>
+            )}
+            {isLocked && pendingName && (
+              <p className="text-xs font-bold text-amber-800 mt-1">
+                {t("units.waitingTitle", { name: pendingName })}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -107,63 +127,67 @@ export default function UnitPickerModal({
           </button>
         </div>
 
-        {units.length > 8 && (
-          <label className="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2">
-            <Search size={14} className="text-slate-400 shrink-0" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("units.search")}
-              className="w-full text-sm focus:outline-none"
-            />
-          </label>
-        )}
-
-        <div className="space-y-1.5 overflow-y-auto min-h-0">
-          {visibleUnits.map((u) => {
-            const checked = selectedIds.includes(u.id);
-            return (
-              <label
-                key={u.id}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer ${
-                  checked
-                    ? "bg-indigo-50 border-indigo-400"
-                    : "bg-white border-slate-200"
-                }`}
-              >
+        {!isLocked && (
+          <>
+            {units.length > 8 && (
+              <label className="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2">
+                <Search size={14} className="text-slate-400 shrink-0" />
                 <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggle(u.id)}
-                  className="sr-only peer"
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t("units.search")}
+                  className="w-full text-sm focus:outline-none"
                 />
-                <span
-                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 peer-focus-visible:ring-2 ring-indigo-400 ${
-                    checked
-                      ? "bg-indigo-600 border-indigo-600 text-white"
-                      : "border-slate-300"
-                  }`}
-                >
-                  {checked && <Check size={13} />}
-                </span>
-                <span className="font-bold text-sm text-slate-800">
-                  {u.unitName}
-                </span>
-                {u.members.length > 0 && (
-                  <span className="text-[11px] text-slate-500 truncate">
-                    {u.members.map((m) => m.name).join(", ")}
-                  </span>
-                )}
               </label>
-            );
-          })}
-          {visibleUnits.length === 0 && (
-            <p className="text-xs text-slate-500 text-center py-4">
-              {t("units.noMatches")}
-            </p>
-          )}
-        </div>
+            )}
+
+            <div className="space-y-1.5 overflow-y-auto min-h-0">
+              {visibleUnits.map((u) => {
+                const checked = selectedIds.includes(u.id);
+                return (
+                  <label
+                    key={u.id}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer ${
+                      checked
+                        ? "bg-indigo-50 border-indigo-400"
+                        : "bg-white border-slate-200"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggle(u.id)}
+                      className="sr-only peer"
+                    />
+                    <span
+                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 peer-focus-visible:ring-2 ring-indigo-400 ${
+                        checked
+                          ? "bg-indigo-600 border-indigo-600 text-white"
+                          : "border-slate-300"
+                      }`}
+                    >
+                      {checked && <Check size={13} />}
+                    </span>
+                    <span className="font-bold text-sm text-slate-800">
+                      {u.unitName}
+                    </span>
+                    {u.members.length > 0 && (
+                      <span className="text-[11px] text-slate-500 truncate">
+                        {u.members.map((m) => m.name).join(", ")}
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+              {visibleUnits.length === 0 && (
+                <p className="text-xs text-slate-500 text-center py-4">
+                  {t("units.noMatches")}
+                </p>
+              )}
+            </div>
+          </>
+        )}
 
         {error && (
           <p role="alert" className="text-xs text-rose-600">
@@ -171,26 +195,28 @@ export default function UnitPickerModal({
           </p>
         )}
 
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleSave}
-            className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold disabled:opacity-50"
-          >
-            {t("common.save")}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-sm"
-          >
-            {t("common.cancel")}
-          </button>
-        </div>
+        {!isLocked && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSave}
+              className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold disabled:opacity-50"
+            >
+              {t("common.save")}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-sm"
+            >
+              {t("common.cancel")}
+            </button>
+          </div>
+        )}
 
         {isSelf &&
-          (showRequest ? (
+          (showRequest || isLocked ? (
             <form
               onSubmit={handleRequest}
               className="border-t border-slate-200 pt-3 space-y-2"
@@ -200,7 +226,7 @@ export default function UnitPickerModal({
                 <input
                   type="text"
                   required
-                  autoFocus
+                  autoFocus={!isLocked}
                   maxLength={60}
                   value={requestName}
                   onChange={(e) => setRequestName(e.target.value)}
