@@ -7,7 +7,7 @@ export type DueItem = {
   user_id: string;
   name: string;
   language: string | null;
-  tab: "events" | "tasks" | "collections";
+  tab: "events" | "tasks" | "collections" | "rotations";
   title: string;
   day: string;
   at: string | null;
@@ -26,6 +26,7 @@ const TEXTS = {
     nextDays: "🔔 תזכורת לימים הקרובים:",
     payment: "תשלום",
     task: "משימה",
+    turn: "התור שלך",
     bring: "להביא",
     more: "ועוד",
   },
@@ -35,6 +36,7 @@ const TEXTS = {
     nextDays: "🔔 Reminder for the next few days:",
     payment: "Payment",
     task: "Task",
+    turn: "Your turn",
     bring: "Bring",
     more: "More",
   },
@@ -44,6 +46,7 @@ const TEXTS = {
     nextDays: "🔔 Напоминание на ближайшие дни:",
     payment: "Оплата",
     task: "Задача",
+    turn: "Ваша очередь",
     bring: "Принести",
     more: "Ещё",
   },
@@ -53,6 +56,7 @@ const TEXTS = {
     nextDays: "🔔 تذكير للأيام القادمة:",
     payment: "دفع",
     task: "مهمة",
+    turn: "دورك",
     bring: "للإحضار",
     more: "المزيد",
   },
@@ -87,6 +91,10 @@ export function writeReminder(
     if (item.tab === "collections") {
       const amount = `${text.payment}: ${Number(item.amount)} ₪`;
       return `💳 ${join(day, amount)} – ${title} (${item.unit})`;
+    }
+    if (item.tab === "rotations") {
+      const when = join(day, item.at?.slice(0, 5) ?? null);
+      return `🔁 ${text.turn}: ${title}${when ? ` (${when})` : ""}`;
     }
     return `✅ ${join(day, text.task)}: ${title}`;
   });

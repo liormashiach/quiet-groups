@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import {
   Megaphone,
+  RefreshCw,
   Repeat,
   Calendar,
   Sparkles,
@@ -76,9 +77,15 @@ import { useOnce } from "./hooks/useOnce";
 import { useCollectionAmounts } from "./hooks/useCollectionAmounts";
 import { findPaidEntry } from "./utils/units";
 import { findGroupByCode } from "./utils/groupCode";
+import RotationsView from "./components/RotationsView";
 import FormerDebts from "./components/FormerDebts";
 import DifferentAmounts from "./components/DifferentAmounts";
 import { sameAmounts, toDifferentAmounts } from "./utils/amounts";
+
+// The bottom bar scrolls when the tabs don't fit; keeps the open one visible
+function scrollTabIntoView(button) {
+  button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
 
 const GROUP_TYPE_EMOJI = {
   kindergarten: "🧸",
@@ -449,6 +456,7 @@ function AppContent() {
     { id: "recommendations", label: t("tabs.recommendations"), icon: Sparkles },
     { id: "contacts", label: t("tabs.contacts"), icon: Phone },
     { id: "tasks", label: t("tabs.tasks"), icon: Check },
+    { id: "rotations", label: t("tabs.rotations"), icon: RefreshCw },
     { id: "maintenance", label: t("tabs.maintenance"), icon: Wrench },
     { id: "attendance", label: t("tabs.attendance"), icon: UserCheck },
   ];
@@ -3444,6 +3452,7 @@ function AppContent() {
                         {activeTab === "polls" && labels.pollsTitle}
                         {activeTab === "collections" && labels.collectionsTitle}
                         {activeTab === "contacts" && labels.contactsTitle}
+                        {activeTab === "rotations" && t("tabs.rotationsTitle")}
                         {activeTab === "maintenance" &&
                           t("tabs.maintenanceTitle")}
                         {activeTab === "attendance" &&
@@ -3700,6 +3709,25 @@ function AppContent() {
                       groupMembersList={groupMembersList}
                       events={events}
                       formatHebrewDate={formatHebrewDate}
+                    />
+                  )}
+
+                  {activeTab === "rotations" && (
+                    <RotationsView
+                      key={activeGroup.id}
+                      group={activeGroup}
+                      members={groupMembersList}
+                      myUserId={myUserId}
+                      myName={profile?.display_name || ""}
+                      isAdmin={isGroupAdmin}
+                      signal={
+                        notifications.filter((n) => n.tab === "rotations")
+                          .length
+                      }
+                      formatDate={formatHebrewDate}
+                      notify={(userIds, message) =>
+                        notifyMembers(userIds, message, { tab: "rotations" })
+                      }
                     />
                   )}
 
@@ -5027,7 +5055,7 @@ function AppContent() {
 
         {/* Bottom Navigation */}
         {activeGroup && (
-          <nav className="fixed bottom-0 w-full max-w-md bg-white border-t border-slate-200 flex justify-around py-2 px-0.5 z-20">
+          <nav className="fixed bottom-0 w-full max-w-md bg-white border-t border-slate-200 flex overflow-x-auto [scrollbar-width:none] py-2 px-0.5 z-20">
             {ALL_TABS_CONFIG.filter((tab) =>
               activeGroupEnabledTabs.includes(tab.id),
             ).map((tab) => {
@@ -5057,17 +5085,20 @@ function AppContent() {
                               ? t("tabs.recommendations")
                               : tab.id === "tasks"
                                 ? t("tabs.tasks")
-                                : tab.id === "maintenance"
-                                  ? t("tabs.maintenance")
-                                  : tab.id === "attendance"
-                                    ? t("tabs.attendance")
-                                    : t("tabs.contacts");
+                                : tab.id === "rotations"
+                                  ? t("tabs.rotations")
+                                  : tab.id === "maintenance"
+                                    ? t("tabs.maintenance")
+                                    : tab.id === "attendance"
+                                      ? t("tabs.attendance")
+                                      : t("tabs.contacts");
 
               return (
                 <button
                   key={tab.id}
+                  ref={active ? scrollTabIntoView : undefined}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex flex-col items-center py-1 px-1 rounded-xl transition relative ${
+                  className={`flex flex-col items-center flex-1 shrink-0 basis-auto whitespace-nowrap py-1 px-1 rounded-xl transition relative ${
                     active
                       ? "text-indigo-600 font-bold"
                       : "text-slate-400 hover:text-slate-600"
