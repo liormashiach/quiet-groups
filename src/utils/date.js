@@ -34,3 +34,14 @@ export function formatEventDate(ev, formatDate) {
   }
   return formatDate(ev.event_date, ev.event_time);
 }
+
+// Time only for today, otherwise the day as well
+export function formatSentAt(timestamp, locale) {
+  const sent = new Date(timestamp);
+  const time = sent.toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const day = toLocalIso(sent);
+  return day === toLocalIso() ? time : formatShortDate(day, time, locale);
+}

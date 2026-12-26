@@ -26,7 +26,7 @@ export default function RotationsView({
   isAdmin,
   signal,
   formatDate,
-  notify, // (userIds, ({ t, formatDate }) => text) => Promise
+  notify, // (userIds, ({ t, formatDate }) => text, rotationId) => Promise
 }) {
   const { t, lang } = useLanguage();
   const { once, isBusy } = useOnce();
@@ -119,12 +119,15 @@ export default function RotationsView({
       p_turn: turn.id,
     });
     if (ok) {
-      await notify([nextId], ({ t: tr, formatDate: fd }) =>
-        tr("turnPassed", {
-          name: myName,
-          title: turn.title,
-          date: rangeLabel(turn, fd),
-        }),
+      await notify(
+        [nextId],
+        ({ t: tr, formatDate: fd }) =>
+          tr("turnPassed", {
+            name: myName,
+            title: turn.title,
+            date: rangeLabel(turn, fd),
+          }),
+        turn.rotation_id,
       );
     }
   }
@@ -137,13 +140,16 @@ export default function RotationsView({
     });
     setSwapping(null);
     if (ok) {
-      await notify([offered.assignee_id], ({ t: tr, formatDate: fd }) =>
-        tr("swapAsked", {
-          name: myName,
-          title: turn.title,
-          theirs: rangeLabel(turn, fd),
-          yours: rangeLabel(offered, fd),
-        }),
+      await notify(
+        [offered.assignee_id],
+        ({ t: tr, formatDate: fd }) =>
+          tr("swapAsked", {
+            name: myName,
+            title: turn.title,
+            theirs: rangeLabel(turn, fd),
+            yours: rangeLabel(offered, fd),
+          }),
+        turn.rotation_id,
       );
     }
   }
@@ -156,14 +162,21 @@ export default function RotationsView({
     });
     if (!ok) return;
     if (status === "awaiting_admin") {
-      await notify(adminIds, ({ t: tr }) => tr("swapNeedsApproval", { title }));
+      await notify(
+        adminIds,
+        ({ t: tr }) => tr("swapNeedsApproval", { title }),
+        swap.rotation_id,
+      );
       return;
     }
-    await notify([swap.requested_by], ({ t: tr }) =>
-      tr(isAccepted ? "swapAccepted" : "swapDeclined", {
-        name: myName,
-        title,
-      }),
+    await notify(
+      [swap.requested_by],
+      ({ t: tr }) =>
+        tr(isAccepted ? "swapAccepted" : "swapDeclined", {
+          name: myName,
+          title,
+        }),
+      swap.rotation_id,
     );
   }
 
@@ -174,8 +187,11 @@ export default function RotationsView({
       p_approve: isApproved,
     });
     if (ok) {
-      await notify([swap.requested_by, swap.target_id], ({ t: tr }) =>
-        tr(isApproved ? "swapApproved" : "swapRejected", { title }),
+      await notify(
+        [swap.requested_by, swap.target_id],
+        ({ t: tr }) =>
+          tr(isApproved ? "swapApproved" : "swapRejected", { title }),
+        swap.rotation_id,
       );
     }
   }

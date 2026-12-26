@@ -3,6 +3,7 @@ import { Check, Search, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { useLanguage } from "../i18n/LanguageContext";
 import { findExactUnit } from "../utils/units";
+import RoleChoice from "./RoleChoice";
 
 // Chooses which units a member belongs to. Parents use it for themselves;
 // a manager can open it for anyone. Only managers can put names on the list,
@@ -29,6 +30,19 @@ export default function UnitPickerModal({
     .filter((u) => u.members.some((m) => m.userId === member.user_id))
     .map((u) => u.unitName);
   const isLocked = isSelf && !isManager && myNames.length > 0;
+  const hasRoles = group.type === "building";
+  const [roles, setRoles] = useState(() =>
+    Object.fromEntries(
+      units.flatMap((u) =>
+        u.members
+          .filter((m) => m.userId === member.user_id && m.role)
+          .map((m) => [u.id, m.role]),
+      ),
+    ),
+  );
+  // A manager may not know someone's role, but everyone knows their own
+  const isRoleMissing =
+    hasRoles && isSelf && selectedIds.some((id) => !roles[id]);
   const [search, setSearch] = useState("");
   const [showRequest, setShowRequest] = useState(false);
   const [requestName, setRequestName] = useState(pendingName || "");
@@ -52,6 +66,7 @@ export default function UnitPickerModal({
       p_group: group.id,
       p_user: member.user_id,
       p_units: selectedIds,
+      ...(hasRoles && { p_roles: roles }),
     });
     setBusy(false);
     if (rpcError) {
@@ -146,38 +161,51 @@ export default function UnitPickerModal({
               {visibleUnits.map((u) => {
                 const checked = selectedIds.includes(u.id);
                 return (
-                  <label
+                  <div
                     key={u.id}
-                    className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer ${
+                    className={`rounded-xl border ${
                       checked
                         ? "bg-indigo-50 border-indigo-400"
                         : "bg-white border-slate-200"
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggle(u.id)}
-                      className="sr-only peer"
-                    />
-                    <span
-                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 peer-focus-visible:ring-2 ring-indigo-400 ${
-                        checked
-                          ? "bg-indigo-600 border-indigo-600 text-white"
-                          : "border-slate-300"
-                      }`}
-                    >
-                      {checked && <Check size={13} />}
-                    </span>
-                    <span className="font-bold text-sm text-slate-800">
-                      {u.unitName}
-                    </span>
-                    {u.members.length > 0 && (
-                      <span className="text-[11px] text-slate-500 truncate">
-                        {u.members.map((m) => m.name).join(", ")}
+                    <label className="flex items-center gap-2.5 px-3 py-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggle(u.id)}
+                        className="sr-only peer"
+                      />
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 peer-focus-visible:ring-2 ring-indigo-400 ${
+                          checked
+                            ? "bg-indigo-600 border-indigo-600 text-white"
+                            : "border-slate-300"
+                        }`}
+                      >
+                        {checked && <Check size={13} />}
                       </span>
+                      <span className="font-bold text-sm text-slate-800">
+                        {u.unitName}
+                      </span>
+                      {u.members.length > 0 && (
+                        <span className="text-[11px] text-slate-500 truncate">
+                          {u.members.map((m) => m.name).join(", ")}
+                        </span>
+                      )}
+                    </label>
+                    {checked && hasRoles && (
+                      <div className="px-3 pb-3">
+                        <RoleChoice
+                          unitName={u.unitName}
+                          value={roles[u.id]}
+                          onChange={(role) =>
+                            setRoles((prev) => ({ ...prev, [u.id]: role }))
+                          }
+                        />
+                      </div>
                     )}
-                  </label>
+                  </div>
                 );
               })}
               {visibleUnits.length === 0 && (
@@ -196,10 +224,15 @@ export default function UnitPickerModal({
         )}
 
         {!isLocked && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {isRoleMissing && (
+              <p className="w-full text-xs font-bold text-amber-800">
+                {t("roles.missingMine")}
+              </p>
+            )}
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isRoleMissing}
               onClick={handleSave}
               className="flex-1 bg-indigo-600 text-white py-2 rounded-xl text-sm font-bold disabled:opacity-50"
             >

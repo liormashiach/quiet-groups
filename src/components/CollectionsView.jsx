@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { shareToWhatsApp } from "../utils/whatsappShare";
 import { useLanguage } from "../i18n/LanguageContext";
-import { findPaidEntry } from "../utils/units";
+import { findPaidEntry, owes } from "../utils/units";
 import { toLocalIso } from "../utils/date";
 import { DEFAULT_ROLE_BADGE, getMemberLabel } from "../utils/memberLabel";
 
@@ -126,6 +126,7 @@ export default function CollectionsView({
   }
 
   const allUnits = getGroupUnits();
+  const isBuilding = Boolean(units) && activeGroup?.type === "building";
 
   const myDefaultUnit =
     (!units && userUnitKey.trim()) ||
@@ -442,6 +443,9 @@ export default function CollectionsView({
             );
             return {
               ...u,
+              // Nobody in the group to remind, so the manager has to call
+              hasNoPayer:
+                isBuilding && !u.members.some((m) => owes(col.payer, m.role)),
               amount: paidEntry ? paid : amount,
               isDifferent,
               isExempt: isExempt && !paidEntry,
@@ -485,11 +489,20 @@ export default function CollectionsView({
           const showTotals = seesAllAmounts || !col.amounts_changed_at;
 
           const myOwnUnits = allUnits.filter((u) =>
-            u.members.some((m) => m.userId === myUserId),
+            u.members.some(
+              (m) =>
+                m.userId === myUserId &&
+                (col.payer !== "owner" || owes("owner", m.role)),
+            ),
           );
           const unitChoices =
             !seesAllAmounts && myOwnUnits.length > 0 ? myOwnUnits : allUnits;
-          const chosenUnit = selectedUnitByCol[col.id] || myDefaultUnit;
+          const chosenUnit =
+            selectedUnitByCol[col.id] ||
+            (unitChoices.some((u) => u.unitName === myDefaultUnit)
+              ? myDefaultUnit
+              : unitChoices[0]?.unitName) ||
+            myDefaultUnit;
           const chosen = unitsWithStatus.find((u) => u.unitName === chosenUnit);
           const isChosenExempt = Boolean(chosen?.isExempt);
           const chosenUnitRecord = findPaidEntry(paidList, chosenUnit);
@@ -529,6 +542,11 @@ export default function CollectionsView({
                             unit: unitLabelNoun,
                           })}
                     </span>
+                    {col.payer === "owner" && (
+                      <span className="text-[11px] bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-lg">
+                        {t("roles.ownersOnly")}
+                      </span>
+                    )}
                     {seesAllAmounts && differentCount > 0 && (
                       <span className="text-[11px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-lg">
                         {t("amounts.differentBadge", {
@@ -569,6 +587,10 @@ export default function CollectionsView({
                         type: "collection",
                         title: col.title,
                         details: `${
+                          col.payer === "owner"
+                            ? `${t("roles.ownersOnly")} | `
+                            : ""
+                        }${
                           seesAllAmounts && differentCount > 0
                             ? t("amounts.shareOwn")
                             : t("collections.shareDetails", {
@@ -903,6 +925,15 @@ export default function CollectionsView({
                               <span className="text-rose-800 font-bold truncate">
                                 {u.unitName}
                                 {ownAmount(u)}
+                                {u.hasNoPayer && (
+                                  <span className="block text-[10px] text-slate-500 font-medium">
+                                    {t(
+                                      col.payer === "owner"
+                                        ? "roles.noOwner"
+                                        : "roles.noResident",
+                                    )}
+                                  </span>
+                                )}
                                 {u.isPendingApproval ? (
                                   <span
                                     className={`text-[10px] text-amber-700 font-medium ${

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GitMerge, Pencil, Trash2, UserRoundX, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { useLanguage } from "../i18n/LanguageContext";
+import { UNIT_ROLES } from "../utils/units";
 import ReplaceTenantModal from "./ReplaceTenantModal";
 import {
   findExactUnit,
@@ -22,6 +23,7 @@ export default function UnitsManagerModal({
   onTenantsReplaced,
   onReplaceCode,
   getInviteText,
+  onRole,
   onClose,
 }) {
   const { t, isRTL } = useLanguage();
@@ -137,6 +139,11 @@ export default function UnitsManagerModal({
     }
   }
 
+  const missingRoles =
+    group.type === "building"
+      ? units.flatMap((u) => u.members).filter((m) => !m.role).length
+      : 0;
+
   if (replacing) {
     return (
       <ReplaceTenantModal
@@ -185,6 +192,12 @@ export default function UnitsManagerModal({
             className={`text-xs font-bold ${message.isError ? "text-rose-600" : "text-emerald-700"}`}
           >
             {message.text}
+          </p>
+        )}
+
+        {missingRoles > 0 && (
+          <p className="text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-xl p-2.5">
+            {t("roles.missingCount", { count: missingRoles })}
           </p>
         )}
 
@@ -348,70 +361,112 @@ export default function UnitsManagerModal({
                   </button>
                 </form>
               ) : (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm text-slate-800 truncate">
-                      {u.unitName}
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-slate-800 truncate">
+                        {u.unitName}
+                      </div>
+                      {(group.type !== "building" ||
+                        u.members.length === 0) && (
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {u.members.map((m) => m.name).join(", ") ||
+                            t("units.nobodyYet")}
+                        </div>
+                      )}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {u.members.map((m) => m.name).join(", ") ||
-                        t("units.nobodyYet")}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0">
-                    {group.type === "building" && (
+                    <div className="flex shrink-0">
+                      {group.type === "building" && (
+                        <button
+                          type="button"
+                          title={t("tenants.replace")}
+                          aria-label={t("tenants.replace")}
+                          disabled={busy}
+                          onClick={() => setReplacing(u)}
+                          className="p-2 text-slate-400 hover:text-indigo-600"
+                        >
+                          <UserRoundX size={14} />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        title={t("tenants.replace")}
-                        aria-label={t("tenants.replace")}
+                        title={t("units.rename")}
+                        aria-label={t("units.rename")}
+                        onClick={() => {
+                          setMerging(null);
+                          setEditing({ id: u.id, name: u.unitName });
+                        }}
+                        className="p-2 text-slate-400 hover:text-indigo-600"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      {units.length > 1 && (
+                        <button
+                          type="button"
+                          title={t("units.merge")}
+                          aria-label={t("units.merge")}
+                          onClick={() =>
+                            setMerging(
+                              merging?.id === u.id
+                                ? null
+                                : { id: u.id, intoId: "" },
+                            )
+                          }
+                          className="p-2 text-slate-400 hover:text-indigo-600"
+                        >
+                          <GitMerge size={14} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        title={t("units.delete")}
+                        aria-label={t("units.delete")}
                         disabled={busy}
-                        onClick={() => setReplacing(u)}
-                        className="p-2 text-slate-400 hover:text-indigo-600"
+                        onClick={() => handleDelete(u)}
+                        className="p-2 text-slate-400 hover:text-rose-600"
                       >
-                        <UserRoundX size={14} />
+                        <Trash2 size={14} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      title={t("units.rename")}
-                      aria-label={t("units.rename")}
-                      onClick={() => {
-                        setMerging(null);
-                        setEditing({ id: u.id, name: u.unitName });
-                      }}
-                      className="p-2 text-slate-400 hover:text-indigo-600"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    {units.length > 1 && (
-                      <button
-                        type="button"
-                        title={t("units.merge")}
-                        aria-label={t("units.merge")}
-                        onClick={() =>
-                          setMerging(
-                            merging?.id === u.id
-                              ? null
-                              : { id: u.id, intoId: "" },
-                          )
-                        }
-                        className="p-2 text-slate-400 hover:text-indigo-600"
-                      >
-                        <GitMerge size={14} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      title={t("units.delete")}
-                      aria-label={t("units.delete")}
-                      disabled={busy}
-                      onClick={() => handleDelete(u)}
-                      className="p-2 text-slate-400 hover:text-rose-600"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    </div>
                   </div>
-                </div>
+                  {group.type === "building" && u.members.length > 0 && (
+                    <ul className="mt-2 space-y-1.5">
+                      {u.members.map((m) => (
+                        <li
+                          key={m.userId}
+                          className="flex items-center justify-between gap-2 text-xs text-slate-600"
+                        >
+                          <span className="truncate">{m.name}</span>
+                          <select
+                            value={m.role || ""}
+                            disabled={busy}
+                            onChange={async (e) => {
+                              const role = e.target.value;
+                              setBusy(true);
+                              await onRole(u, m.userId, role);
+                              setBusy(false);
+                            }}
+                            aria-label={t("roles.roleOf", { name: m.name })}
+                            className={`border rounded-lg px-1.5 py-1 text-[11px] font-bold shrink-0 ${
+                              m.role
+                                ? "bg-white border-slate-200 text-slate-700"
+                                : "bg-amber-50 border-amber-300 text-amber-900"
+                            }`}
+                          >
+                            {!m.role && (
+                              <option value="">{t("roles.unset")}</option>
+                            )}
+                            {UNIT_ROLES.map((role) => (
+                              <option key={role} value={role}>
+                                {t(`roles.${role}`)}
+                              </option>
+                            ))}
+                          </select>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               )}
               {merging?.id === u.id && (
                 <div className="flex gap-1.5 mt-2">

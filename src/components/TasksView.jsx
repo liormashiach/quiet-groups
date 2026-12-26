@@ -102,7 +102,7 @@ export default function TasksView({
     await notify(
       groupMembersList.filter((m) => m.role === "admin").map((m) => m.user_id),
       ({ t }) => t("taskAccepted", { name: currentUser, title: task.title }),
-      { kind: "info" },
+      { kind: "info", itemId: task.id },
     );
 
     setAckedTaskIds((prev) => ({ ...prev, [task.id]: true }));
@@ -202,30 +202,36 @@ export default function TasksView({
     if (!title.trim() || !assigneeId || !activeGroup?.id) return;
 
     const cleanTitle = title.trim();
-    const { error } = await supabase.from("tasks").insert([
-      {
-        group_id: activeGroup.id,
-        title: cleanTitle,
-        description: isImportant ? "URGENT" : null,
-        assigned_to: personName(assigneeId, "", groupMembersList),
-        assigned_user_id: assigneeId,
-        due_date: dueDate || null,
-        status: "pending",
-        reward_amount: 0,
-      },
-    ]);
+    const { data: added, error } = await supabase
+      .from("tasks")
+      .insert([
+        {
+          group_id: activeGroup.id,
+          title: cleanTitle,
+          description: isImportant ? "URGENT" : null,
+          assigned_to: personName(assigneeId, "", groupMembersList),
+          assigned_user_id: assigneeId,
+          due_date: dueDate || null,
+          status: "pending",
+          reward_amount: 0,
+        },
+      ])
+      .select("id");
 
     if (!error) {
       // Not awaited: the task is saved, so the form can be used again
-      notify([assigneeId], ({ t, formatDate }) =>
-        withDueDate(
-          t(isImportant ? "newTaskImportant" : "newTask", {
-            name: currentUser,
-            title: cleanTitle,
-          }),
-          dueDate,
-          { t, formatDate },
-        ),
+      notify(
+        [assigneeId],
+        ({ t, formatDate }) =>
+          withDueDate(
+            t(isImportant ? "newTaskImportant" : "newTask", {
+              name: currentUser,
+              title: cleanTitle,
+            }),
+            dueDate,
+            { t, formatDate },
+          ),
+        { itemId: added?.[0]?.id },
       );
 
       setTitle("");
@@ -239,14 +245,17 @@ export default function TasksView({
 
   async function handleSendManualReminder(task) {
     const isTaskUrgent = task.description === "URGENT";
-    await notify([task.assigned_user_id], ({ t, formatDate }) =>
-      withDueDate(
-        t(isTaskUrgent ? "taskReminderImportant" : "taskReminder", {
-          title: task.title,
-        }),
-        task.due_date,
-        { t, formatDate },
-      ),
+    await notify(
+      [task.assigned_user_id],
+      ({ t, formatDate }) =>
+        withDueDate(
+          t(isTaskUrgent ? "taskReminderImportant" : "taskReminder", {
+            title: task.title,
+          }),
+          task.due_date,
+          { t, formatDate },
+        ),
+      { itemId: task.id },
     );
 
     setRemindedTaskIds((prev) => ({ ...prev, [task.id]: true }));

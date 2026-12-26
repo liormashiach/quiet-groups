@@ -47,7 +47,12 @@ import ContactsView from "./components/ContactsView";
 import MaintenanceView from "./components/MaintenanceView";
 import { shareToWhatsApp } from "./utils/whatsappShare";
 import { buildIcsContent, getGoogleCalendarUrl } from "./utils/calendar";
-import { formatEventDate, formatShortDate, toLocalIso } from "./utils/date";
+import {
+  formatEventDate,
+  formatSentAt,
+  formatShortDate,
+  toLocalIso,
+} from "./utils/date";
 import {
   LOCATION_TBD,
   SUPPLIES_CATEGORY,
@@ -75,7 +80,7 @@ import UnitsNotice from "./components/UnitsNotice";
 import { useGroupUnits } from "./hooks/useGroupUnits";
 import { useOnce } from "./hooks/useOnce";
 import { useCollectionAmounts } from "./hooks/useCollectionAmounts";
-import { findPaidEntry } from "./utils/units";
+import { findPaidEntry, owes } from "./utils/units";
 import { findGroupByCode } from "./utils/groupCode";
 import RotationsView from "./components/RotationsView";
 import FormerDebts from "./components/FormerDebts";
@@ -443,6 +448,8 @@ function AppContent() {
   // The payment form: { unitId: text typed by the manager }
   const [formAmounts, setFormAmounts] = useState({});
   const [applyToFollowing, setApplyToFollowing] = useState(false);
+  // Building groups: "resident" (whoever lives there) or "owner"
+  const [formPayer, setFormPayer] = useState("resident");
   // Only the role a manager grants counts; the relation text is self-written
   const isStaffOrAdmin = isGroupAdmin;
 
@@ -1276,10 +1283,35 @@ function AppContent() {
       .map((m) => m.user_id);
   }
 
+  async function handleUnitRole(unit, userId, role) {
+    const { error } = await supabase.rpc("set_unit_role", {
+      p_unit: unit.id,
+      p_user: userId,
+      p_role: role,
+    });
+    if (error) {
+      alert(t("units.saveFailed"));
+      return;
+    }
+    // The role decides which payments this person can see
+    await reloadPaymentsAndUnits();
+    if (userId === myUserId && !isGroupAdmin) {
+      await notifyMembers(
+        groupManagerIds(),
+        ({ t: tr }) =>
+          tr(`role_${role}`, {
+            name: profile?.display_name,
+            unit: unit.unitName,
+          }),
+        { kind: "info" },
+      );
+    }
+  }
+
   async function handleUnitsPicked(chosen) {
     const isSelf = unitPickerMember.user_id === myUserId;
     setUnitPickerMember(null);
-    await refreshUnits();
+    await reloadPaymentsAndUnits();
     if (isSelf && chosen.length > 0) {
       await notifyMembers(
         groupManagerIds(),
@@ -1394,7 +1426,7 @@ function AppContent() {
     alert(code ? t("inviteCode.done", { code }) : t("errors.update"));
   }
 
-  async function handleTenantsReplaced() {
+  async function reloadPaymentsAndUnits() {
     const { data } = await supabase
       .from("collections")
       .select("*")
@@ -1691,6 +1723,18 @@ function AppContent() {
           }
         },
       )
+      // Its task, event or payment was deleted. Only the id arrives here, and
+      // Supabase can't filter deletions by group.
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "notifications" },
+        (payload) =>
+          setNotifications((prev) =>
+            prev.some((n) => n.id === payload.old.id)
+              ? prev.filter((n) => n.id !== payload.old.id)
+              : prev,
+          ),
+      )
       .subscribe();
 
     return () => {
@@ -1808,6 +1852,12 @@ function AppContent() {
     });
   }
 
+  // A phone that was asleep may have missed live changes
+  async function refreshBell() {
+    if (unreadCount > 0) await markAllNotifsRead();
+    await fetchNotifications(activeGroupIdRef.current, myUserId);
+  }
+
   async function markAllNotifsRead() {
     const groupId = activeGroupIdRef.current;
     if (!groupId || !myUserId) return;
@@ -1849,7 +1899,7 @@ function AppContent() {
             unit: unitName,
             title: col.title,
           }),
-        { kind: "info", tab: "collections" },
+        { kind: "info", tab: "collections", itemId: col.id },
       );
     }
   }
@@ -1863,14 +1913,16 @@ function AppContent() {
     let sentCount = 0;
     for (const unit of unpaidUnits) {
       sentCount += await notifyMembers(
-        unit.members.map((m) => m.userId),
+        unit.members
+          .filter((m) => owes(col.payer, m.role))
+          .map((m) => m.userId),
         ({ t }) =>
           t("paymentReminder", {
             amount: amountOf(col, unit.unitName).amount,
             unit: unit.unitName,
             title: col.title,
           }),
-        { tab: "collections" },
+        { tab: "collections", itemId: col.id },
       );
     }
     alert(t("messages.paymentReminderSent", { count: sentCount }));
@@ -2092,6 +2144,7 @@ function AppContent() {
     } else if (activeTab === "collections") {
       setFormCategory(initialCategory || "50");
       setFormAmounts({});
+      setFormPayer("resident");
       setFormExpiresAt("");
       setFormChecklist([]);
     } else {
@@ -2176,6 +2229,7 @@ function AppContent() {
       setFormDesc(item.note || "");
     } else if (activeTab === "collections") {
       setFormCategory(String(item.amount || "50"));
+      setFormPayer(item.payer || "resident");
       setFormAmounts(
         Object.fromEntries(
           Object.entries(differentAmounts(item.id)).map(([unitId, n]) => [
@@ -2509,11 +2563,16 @@ function AppContent() {
           : null;
         const numericAmount = parseFloat(formCategory) || 0;
         const amounts = toDifferentAmounts(formAmounts, numericAmount);
+        const payerField =
+          activeGroup.type === "building" && managedUnits
+            ? { payer: formPayer }
+            : {};
 
         if (editingItem) {
           const payload = {
             title: formTitle.trim(),
             amount: numericAmount,
+            ...payerField,
             payment_link: cleanLink,
             due_date: formExpiresAt || null,
           };
@@ -2572,6 +2631,7 @@ function AppContent() {
                 creator: currentUser,
                 title: `${formTitle.trim()} (${installmentNum}/${monthsCount})`,
                 amount: numericAmount,
+                ...payerField,
                 payment_link: cleanLink,
                 due_date: monthDueDate,
                 paid_users: [],
@@ -2627,6 +2687,7 @@ function AppContent() {
             group_id: activeGroup.id,
             title: formTitle.trim(),
             amount: numericAmount,
+            ...payerField,
             payment_link: cleanLink,
             due_date: formExpiresAt || null,
             creator: currentUser,
@@ -2866,7 +2927,7 @@ function AppContent() {
             item: takenItemName,
             title: event.title,
           }),
-        { kind: "info", tab: "events" },
+        { kind: "info", tab: "events", itemId: event.id },
       );
     }
   }
@@ -2887,7 +2948,7 @@ function AppContent() {
           title: ev.title,
           date: formatEventDate(ev, formatDate),
         }),
-      { tab: "events" },
+      { tab: "events", itemId: ev.id },
     );
     alert(t("messages.eventReminderSent", { count: sentCount }));
   }
@@ -3128,8 +3189,7 @@ function AppContent() {
                   <button
                     onClick={() => {
                       setShowNotifDropdown(!showNotifDropdown);
-                      if (!showNotifDropdown && unreadCount > 0)
-                        markAllNotifsRead();
+                      if (!showNotifDropdown) refreshBell();
                     }}
                     className="p-1.5 hover:bg-indigo-500 rounded-lg transition relative"
                   >
@@ -3175,10 +3235,7 @@ function AppContent() {
                                 {n.message}
                               </p>
                               <span className="text-[10px] text-slate-400">
-                                {new Date(n.created_at).toLocaleTimeString(
-                                  locale,
-                                  { hour: "2-digit", minute: "2-digit" },
-                                )}
+                                {formatSentAt(n.created_at, locale)}
                               </span>
                             </div>
                           ))}
@@ -3429,6 +3486,7 @@ function AppContent() {
                   myUserId={myUserId}
                   onManage={() => setShowUnitsManager(true)}
                   onPick={openMyUnitPicker}
+                  onRole={(unit, role) => handleUnitRole(unit, myUserId, role)}
                 />
               )}
               <PushPrompt />
@@ -3640,7 +3698,7 @@ function AppContent() {
                           .map((c) => c.amounts_changed_at)
                           .join()}
                         formatDate={formatHebrewDate}
-                        onClosed={handleTenantsReplaced}
+                        onClosed={reloadPaymentsAndUnits}
                       />
                     )}
 
@@ -3725,8 +3783,11 @@ function AppContent() {
                           .length
                       }
                       formatDate={formatHebrewDate}
-                      notify={(userIds, message) =>
-                        notifyMembers(userIds, message, { tab: "rotations" })
+                      notify={(userIds, message, itemId) =>
+                        notifyMembers(userIds, message, {
+                          tab: "rotations",
+                          itemId,
+                        })
                       }
                     />
                   )}
@@ -3837,9 +3898,10 @@ function AppContent() {
             collections={collections}
             amountOf={amountOf}
             formatDate={formatHebrewDate}
-            onTenantsReplaced={handleTenantsReplaced}
+            onTenantsReplaced={reloadPaymentsAndUnits}
             onReplaceCode={replaceInviteCode}
             getInviteText={getInviteText}
+            onRole={handleUnitRole}
             onClose={() => setShowUnitsManager(false)}
           />
         )}
@@ -4380,6 +4442,37 @@ function AppContent() {
                       className="w-full border p-2.5 rounded-xl text-sm mt-1"
                     />
                   </div>
+                  {managedUnits && activeGroup.type === "building" && (
+                    <div>
+                      <span className="text-xs font-bold text-slate-600">
+                        {t("roles.whoPays")}
+                      </span>
+                      <div className="grid grid-cols-2 gap-2 mt-1">
+                        {["resident", "owner"].map((payer) => (
+                          <button
+                            key={payer}
+                            type="button"
+                            aria-pressed={formPayer === payer}
+                            onClick={() => setFormPayer(payer)}
+                            className={`py-2 rounded-xl text-xs font-bold border ${
+                              formPayer === payer
+                                ? "bg-indigo-600 text-white border-indigo-600"
+                                : "bg-white text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            {payer === "owner"
+                              ? t("roles.ownersOnly")
+                              : t("roles.residents")}
+                          </button>
+                        ))}
+                      </div>
+                      {formPayer === "owner" && (
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          {t("roles.ownersOnlyHint")}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {managedUnits &&
                     // The same rule as in the database
                     (!editingItem ||

@@ -25,6 +25,8 @@ function writeFor(message, lang) {
 // kind "info": only shown under the bell, so phones stay quiet.
 // message is a function ({ t, formatDate }) => text, called once per recipient so
 // that everyone reads it in their own language.
+// itemId: the task, event, payment or rotation this is about. When it is
+// deleted, the database removes its notifications too.
 // Returns how many people were notified.
 export async function sendNotifications({
   groupId,
@@ -35,6 +37,7 @@ export async function sendNotifications({
   message,
   kind = "action",
   tab = null,
+  itemId = null,
 }) {
   const memberIds = new Set(members.map((m) => m.user_id));
   const targets = [...new Set(recipientIds)].filter(
@@ -54,6 +57,7 @@ export async function sendNotifications({
       message: writeFor(message, languages.get(id) || DEFAULT_LANG),
       kind,
       tab,
+      item_id: itemId,
     })),
   );
   if (error) {

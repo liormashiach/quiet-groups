@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Users } from "lucide-react";
 import { useLanguage } from "../i18n/LanguageContext";
+import RoleChoice from "./RoleChoice";
 
 const skipKey = (groupId) => `qg_no_unit_${groupId}`;
 
@@ -21,11 +22,19 @@ export default function UnitsNotice({
   myUserId,
   onManage,
   onPick,
+  onRole, // (unit, role) => Promise
 }) {
   const { t } = useLanguage();
   const [skipped, setSkipped] = useState(() => wasSkipped(group.id));
   const { units, myUnits, requests } = unitData;
   const myRequest = requests.find((r) => r.user_id === myUserId);
+
+  const [busy, setBusy] = useState(false);
+  const unitWithoutRole =
+    group.type === "building" &&
+    myUnits.find((u) =>
+      u.members.some((m) => m.userId === myUserId && !m.role),
+    );
 
   let title;
   let body;
@@ -43,16 +52,14 @@ export default function UnitsNotice({
   } else if (!isAdmin && myUnits.length === 0 && myRequest) {
     title = t("units.waitingTitle", { name: myRequest.name });
     body = t("units.waitingBody");
-  } else if (
-    !isAdmin &&
-    myUnits.length === 0 &&
-    units.length > 0 &&
-    !skipped
-  ) {
+  } else if (!isAdmin && myUnits.length === 0 && units.length > 0 && !skipped) {
     title = t(`units.${group.type}.pickTitle`);
     body = t(`units.${group.type}.pickBody`);
     action = t("units.pickAction");
     onAction = onPick;
+  } else if (unitWithoutRole) {
+    title = t("roles.question", { unit: unitWithoutRole.unitName });
+    body = isAdmin ? t("roles.why") : t("roles.whyOnce");
   } else {
     return null;
   }
@@ -77,6 +84,17 @@ export default function UnitsNotice({
           {body && <p className="text-xs text-slate-700">{body}</p>}
         </div>
       </div>
+      {unitWithoutRole && !action && (
+        <RoleChoice
+          unitName={unitWithoutRole.unitName}
+          disabled={busy}
+          onChange={async (role) => {
+            setBusy(true);
+            await onRole(unitWithoutRole, role);
+            setBusy(false);
+          }}
+        />
+      )}
       {action && (
         <div className="flex gap-2">
           <button

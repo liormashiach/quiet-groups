@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, Copy, MessageCircle, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { useLanguage } from "../i18n/LanguageContext";
-import { findPaidEntry } from "../utils/units";
+import { findPaidEntry, owes } from "../utils/units";
 import { toLocalIso } from "../utils/date";
 
 // Frees an apartment for its next tenants: who leaves, which unpaid payments
@@ -40,20 +40,35 @@ export default function ReplaceTenantModal({
         id: c.id,
         title: c.title,
         dueDate: c.due_date,
+        payer: c.payer,
         amount: amountOf(c, unit.unitName).amount,
       }))
       .filter((c) => c.amount > 0)
       .sort((a, b) => (a.dueDate || "9").localeCompare(b.dueDate || "9"));
   });
 
+  // Tenants leave and the owner stays, unless there are no known tenants
+  const [likelyLeaving] = useState(() => {
+    const known = tenants.filter((m) => m.role === "tenant");
+    return known.length > 0 ? known : tenants.filter((m) => m.role !== "owner");
+  });
   const [leavingIds, setLeavingIds] = useState(() =>
-    tenants.map((m) => m.userId),
+    likelyLeaving.map((m) => m.userId),
   );
+  // Only what the people leaving should have paid
   const [debtIds, setDebtIds] = useState(() =>
-    unpaid.filter((c) => c.dueDate).map((c) => c.id),
+    unpaid
+      .filter(
+        (c) =>
+          c.dueDate &&
+          (likelyLeaving.length === 0
+            ? c.payer !== "owner"
+            : likelyLeaving.some((m) => owes(c.payer, m.role))),
+      )
+      .map((c) => c.id),
   );
   const [debtor, setDebtor] = useState(() =>
-    tenants.map((m) => m.name).join(", "),
+    likelyLeaving.map((m) => m.name).join(", "),
   );
   const [withNewCode, setWithNewCode] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -185,6 +200,12 @@ export default function ReplaceTenantModal({
                   />
                   <span>
                     {m.name}
+                    {m.role && (
+                      <span className="text-[11px] text-slate-500">
+                        {" "}
+                        · {t(`roles.${m.role}`)}
+                      </span>
+                    )}
                     {m.isManager && (
                       <span className="block text-[11px] text-slate-500">
                         {t("tenants.managerNote")}
@@ -218,6 +239,7 @@ export default function ReplaceTenantModal({
                       <span className="flex-1 min-w-0">
                         <span dir="auto" className="block font-bold truncate">
                           {c.title}
+                          {c.payer === "owner" && ` · ${t("roles.ownersOnly")}`}
                         </span>
                         {c.dueDate && (
                           <span className="text-[11px] text-slate-500">

@@ -68,3 +68,11 @@ export function findPaidEntry(paidUsers, unitName) {
       (!entry.includes("|") && entry.includes(`(${unitName})`)),
   );
 }
+
+// Roles in an apartment (building groups). Someone without one yet is treated
+// as both owner and tenant. The database has the same rule in qg_owes.
+export const UNIT_ROLES = ["owner_resident", "tenant", "owner"];
+
+export function owes(payer, role) {
+  return role !== (payer === "owner" ? "tenant" : "owner");
+}

@@ -61,6 +61,7 @@ export function useGroupUnits(group, members, myUserId) {
             const member = memberById.get(l.user_id);
             return {
               userId: l.user_id,
+              role: l.role || null,
               name: member.profiles?.display_name || "",
               label: getMemberLabel(member),
             };
