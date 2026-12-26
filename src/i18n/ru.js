@@ -418,6 +418,8 @@ export const ru = {
     unitChosen: "👥 {name} теперь в списке как: {units}",
     unitRequested: "👥 {name} просит добавить в список: «{unit}»",
     unitApproved: "👥 Запрос одобрен. Теперь вы привязаны к «{unit}»",
+    paymentReported:
+      "💳 {name}: сообщение об оплате за «{unit}» — «{title}». Ждёт вашего подтверждения",
     paymentMarked:
       "💳 {name}: отмечена оплата ({amount} ₪) за «{unit}», «{title}»",
     paymentReminder:
@@ -1008,7 +1010,8 @@ export const ru = {
     approveNow: "Подтвердить",
     payLink: "Оплатить через Bit / PayBox",
     paidToggleUndo: "Оплачено ({unit}) • Отменить",
-    pendingToggle: "Ждёт подтверждения ({unit})",
+    approveUnit: "Подтвердить оплату ({unit})",
+    editReport: "Изменить отметку ({unit})",
     payAndProof: "Оплачено + чек ({unit})",
     trackingTitle: "Кто оплатил ({unit}):",
     reminderSent: "Напоминание отправлено!",

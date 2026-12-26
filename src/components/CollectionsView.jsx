@@ -48,6 +48,7 @@ export default function CollectionsView({
   onEditCollection,
   onDeleteCollection,
   onToggleUnitPaid,
+  onProofSent,
   onSendUnitReminder,
   amountOf,
 }) {
@@ -261,6 +262,7 @@ export default function CollectionsView({
 
       await persistCollectionProofs(col, unitName, proofEntry);
       setProofModalData(null);
+      onProofSent?.(col, unitName);
     } finally {
       setUploadingProof(false);
     }
@@ -284,7 +286,11 @@ export default function CollectionsView({
     }
   }
 
+  // Whoever pays only reports it; approving is for managers and the creator
+  const canApprove = (col) => canManage(col.creator, col.owner_id);
+
   async function handleApproveProof(col, unitName) {
+    if (!canApprove(col)) return;
     const existingProof = getUnitProof(col, unitName) || {};
     await persistCollectionProofs(col, unitName, {
       ...existingProof,
@@ -303,6 +309,11 @@ export default function CollectionsView({
   }
 
   async function handleTogglePaidWithApprovalSync(col, unitName) {
+    if (!canApprove(col)) {
+      openPaymentProofModal(col, unitName);
+      return;
+    }
+
     const paidList = col.paid_users || [];
     const alreadyPaid = Boolean(findPaidEntry(paidList, unitName));
     const proof = getUnitProof(col, unitName);
@@ -608,7 +619,7 @@ export default function CollectionsView({
                     <Share2 size={14} />
                   </button>
 
-                  {canManage(col.creator, col.owner_id) && (
+                  {canApprove(col) && (
                     <>
                       <button
                         type="button"
@@ -736,7 +747,7 @@ export default function CollectionsView({
                         {t("collections.pendingBanner", { unit: chosenUnit })}
                       </span>
                     </span>
-                    {canManage(col.creator, col.owner_id) && (
+                    {canApprove(col) && (
                       <button
                         type="button"
                         onClick={() => handleApproveProof(col, chosenUnit)}
@@ -761,32 +772,43 @@ export default function CollectionsView({
                       </a>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleTogglePaidWithApprovalSync(col, chosenUnit)
-                      }
-                      className={`flex-1 min-w-36 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
-                        isChosenUnitPaid
-                          ? "bg-emerald-600 text-white border-emerald-600"
+                    {(canApprove(col) || !isChosenUnitPaid) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleTogglePaidWithApprovalSync(col, chosenUnit)
+                        }
+                        className={`flex-1 min-w-36 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                          isChosenUnitPaid
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : isChosenPending
+                              ? "bg-amber-100 text-amber-900 border-amber-300"
+                              : "bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-300"
+                        }`}
+                      >
+                        <Check size={14} />
+                        {isChosenUnitPaid
+                          ? t("collections.paidToggleUndo", {
+                              unit: chosenUnit,
+                            })
                           : isChosenPending
-                            ? "bg-amber-100 text-amber-900 border-amber-300"
-                            : "bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-300"
-                      }`}
-                    >
-                      <Check size={14} />
-                      {isChosenUnitPaid
-                        ? t("collections.paidToggleUndo", { unit: chosenUnit })
-                        : isChosenPending
-                          ? t("collections.pendingToggle", { unit: chosenUnit })
-                          : t("collections.payAndProof", { unit: chosenUnit })}
-                    </button>
+                            ? t(
+                                canApprove(col)
+                                  ? "collections.approveUnit"
+                                  : "collections.editReport",
+                                { unit: chosenUnit },
+                              )
+                            : t("collections.payAndProof", {
+                                unit: chosenUnit,
+                              })}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* פאנל ניהול ומעקב למנהל */}
-              {canManage(col.creator, col.owner_id) && (
+              {canApprove(col) && (
                 <div className="pt-3 border-t border-slate-100 space-y-2.5">
                   <div className="flex justify-between items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold text-slate-700 flex items-center gap-1">

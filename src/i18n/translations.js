@@ -390,6 +390,8 @@ export const TRANSLATIONS = {
       unitChosen: "👥 {name} שויך/ה אל: {units}",
       unitRequested: '👥 {name} מבקש/ת להוסיף לרשימה: "{unit}"',
       unitApproved: '👥 הבקשה אושרה: שויכת אל "{unit}"',
+      paymentReported:
+        '💳 {name} דיווח/ה על תשלום עבור {unit}: "{title}". ממתין לאישור שלך',
       paymentMarked:
         '💳 {name} סימן/ה תשלום ({amount} ₪) עבור {unit} ב"{title}"',
       paymentReminder:
@@ -936,7 +938,8 @@ export const TRANSLATIONS = {
       approveNow: "אשר עכשיו",
       payLink: "לתשלום ב-Bit / PayBox",
       paidToggleUndo: "שולם ({unit}) • בטל",
-      pendingToggle: "ממתין לאישור ({unit})",
+      approveUnit: "אישור התשלום ({unit})",
+      editReport: "עדכון הדיווח ({unit})",
       payAndProof: "שילמתי + אסמכתא ({unit})",
       trackingTitle: "מעקב לפי {unit}:",
       reminderSent: "תזכורת נשלחה!",
@@ -1392,6 +1395,8 @@ export const TRANSLATIONS = {
       unitChosen: "👥 {name} is now linked to: {units}",
       unitRequested: '👥 {name} asks to add to the list: "{unit}"',
       unitApproved: '👥 Request approved: you are now linked to "{unit}"',
+      paymentReported:
+        '💳 {name} reported a payment for {unit}: "{title}". Waiting for your approval',
       paymentMarked:
         '💳 {name} marked a payment (₪{amount}) for {unit} in "{title}"',
       paymentReminder:
@@ -1943,7 +1948,8 @@ export const TRANSLATIONS = {
       approveNow: "Approve now",
       payLink: "Pay via Bit / PayBox",
       paidToggleUndo: "Paid ({unit}) • Undo",
-      pendingToggle: "Pending approval ({unit})",
+      approveUnit: "Approve payment ({unit})",
+      editReport: "Update report ({unit})",
       payAndProof: "Paid + Proof ({unit})",
       trackingTitle: "Tracking by {unit}:",
       reminderSent: "Reminder sent!",

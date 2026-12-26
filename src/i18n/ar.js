@@ -419,6 +419,8 @@ export const ar = {
     unitChosen: "👥 ارتبط {name} في القائمة بـ: {units}",
     unitRequested: '👥 طلب إضافة إلى القائمة من {name}: "{unit}"',
     unitApproved: '👥 تمت الموافقة على طلبك، وتم ربطك بـ "{unit}"',
+    paymentReported:
+      '💳 أبلغ {name} عن دفعة عن {unit}: "{title}". بانتظار موافقتك',
     paymentMarked: '💳 سجّل {name} دفعة ({amount} ₪) عن {unit} في "{title}"',
     paymentReminder:
       '💳 تذكير هادئ: لم تُسجَّل بعد دفعة ({amount} ₪) عن {unit} في "{title}"',
@@ -1018,7 +1020,8 @@ export const ar = {
     approveNow: "الموافقة الآن",
     payLink: "الدفع عبر Bit / PayBox",
     paidToggleUndo: "مدفوع ({unit}) • تراجع",
-    pendingToggle: "بانتظار الموافقة ({unit})",
+    approveUnit: "الموافقة على الدفع ({unit})",
+    editReport: "تعديل البلاغ ({unit})",
     payAndProof: "دفعت + إثبات ({unit})",
     trackingTitle: "المتابعة لكل {unit}:",
     reminderSent: "تم إرسال التذكير!",

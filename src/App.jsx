@@ -1904,6 +1904,19 @@ function AppContent() {
     }
   }
 
+  function notifyPaymentReported(col, unitName) {
+    notifyMembers(
+      [col.owner_id, ...groupManagerIds()],
+      ({ t }) =>
+        t("paymentReported", {
+          name: currentUser,
+          unit: unitName,
+          title: col.title,
+        }),
+      { kind: "info", tab: "collections", itemId: col.id },
+    );
+  }
+
   async function sendCollectionReminder(col, unpaidUnits) {
     if (!unpaidUnits || unpaidUnits.length === 0) {
       alert(t("messages.everyonePaid"));
@@ -3720,6 +3733,7 @@ function AppContent() {
                       onEditCollection={openEditItemModal}
                       onDeleteCollection={handleDeleteItem}
                       onToggleUnitPaid={toggleCollectionPaid}
+                      onProofSent={notifyPaymentReported}
                       amountOf={amountOf}
                       onSendUnitReminder={(col, unpaidUnits) =>
                         once(
